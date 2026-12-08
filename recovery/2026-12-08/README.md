@@ -56,4 +56,8 @@ Do not mistake the recovery-state JSON for a complete historical database dump.
 
 The prior Cloudflare error 1016 was traced to a paused backend/database and was resolved by resuming it.
 
-The remaining worker failure was independently traced to Polymarket retiring the legacy Data API `/trades` endpoint (HTTP 410). A separate fix branch/PR migrates ingestion to Data API v2. Do not assume that patch is production-ready unless its full CI gate passes and worker `last_success_at` advances after deployment.
+The remaining worker failure was traced to Polymarket retiring the legacy Data API `/trades` endpoint (HTTP 410). The source was migrated to Data API v2 and then hardened to use durable-checkpoint-bounded catch-up windows. Application tests, typecheck and production build passed. The separate schema-contract failure seen in CI predates these changes and reproduces on untouched main; it concerns Sports Shadow SELECT grants and was intentionally not altered as part of this recovery.
+
+The repaired main SHA captured by this recovery branch is `f98609e9a521460c5de9fb553875681f8c1053cd`.
+
+Post-deploy verification observed the live workers calling `/v2/trades`, proving the 410 endpoint retirement was no longer the active path. One v2 request returned HTTP 429; the existing host cooldown engaged, and the checkpoint-window hardening was added to reduce that load. A later scheduler-success check should still be used when database access is available.
