@@ -613,14 +613,13 @@ export function buildTradesV2Url(
   limit: number,
   wallet: string = TARGET_WALLET,
   cursor?: string,
+  startTs: number = 1,
 ): string {
   const url = new URL(`${DATA_API}/v2/trades`);
   url.searchParams.set("user", wallet);
   url.searchParams.set("taker_only", "false");
   url.searchParams.set("limit", String(limit));
-  // Explicitly request full available history; pagination still stops as soon
-  // as the durable checkpoint has been covered.
-  url.searchParams.set("start", "1");
+  url.searchParams.set("start", String(Math.max(1, Math.floor(startTs))));
   if (cursor) url.searchParams.set("cursor", cursor);
   return url.toString();
 }
@@ -675,10 +674,22 @@ async function fetchSourceWindowV2(
     );
   }
 
+  // A bootstrapped worker already has a durable last-source timestamp. Asking
+  // v2 for the wallet's full lifetime on every scheduler tick is both wasteful
+  // and more likely to be classified as a heavy query. Start one second before
+  // the checkpoint so every event sharing the checkpoint second is re-fetched
+  // and deduplicated, while still proving coverage safely.
+  const startTs =
+    bootstrapped && catchupBoundary !== null ? Math.max(1, catchupBoundary - 1) : 1;
+
   for (;;) {
     if (signal?.aborted) throw new CycleAbortedError();
 
-    const page = await getTradesV2Page(buildTradesV2Url(PAGE_SIZE, wallet, cursor), signal, cache);
+    const page = await getTradesV2Page(
+      buildTradesV2Url(PAGE_SIZE, wallet, cursor, startTs),
+      signal,
+      cache,
+    );
     pagesFetched += 1;
     raw.push(...page.data);
 
