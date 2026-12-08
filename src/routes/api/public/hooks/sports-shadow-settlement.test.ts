@@ -13,11 +13,11 @@ const handlers = (Route as unknown as { server: { handlers: Record<string, () =>
 describe("sports-shadow-settlement retirement contract", () => {
   it("exposes only a POST retirement response", () => {
     expect(Object.keys(handlers)).toEqual(["POST"]);
-    expect(handlers.POST!().status).toBe(410);
+    expect(handlers["POST"]!().status).toBe(410);
   });
 
   it("returns a deterministic retirement message", async () => {
-    expect(await handlers.POST!().json()).toEqual({ error: "Sports research lane retired" });
+    expect(await handlers["POST"]!().json()).toEqual({ error: "Sports research lane retired" });
   });
 
   it("has no worker, database, external transport or credential dependency", () => {
