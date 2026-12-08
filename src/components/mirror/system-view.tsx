@@ -22,9 +22,6 @@ import {
 } from "./comparison-panels";
 import { ObservationLogSection } from "./observation-panel";
 import { GeneralShadowSection } from "./general-shadow-panel";
-import { LiveSafetySection } from "./live-safety-panel";
-import { PoligarchLivePilotPanel } from "./poligarch-live-pilot-panel";
-import { PmusSection } from "./pmus-panels";
 
 function ago(seconds: number | null): string {
   if (seconds === null) return "never";
@@ -229,9 +226,6 @@ export function SystemView() {
       <GeneralShadowSection />
       <EvidenceSection />
       <SelfCheckSection />
-      <LiveSafetySection />
-      <PoligarchLivePilotPanel />
-      <PmusSection />
     </div>
   );
 }
