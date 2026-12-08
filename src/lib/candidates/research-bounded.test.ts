@@ -126,7 +126,7 @@ function mockFetch(opts: { hang?: boolean; hangOn?: string; trades?: unknown[] }
         : String(url).includes("prices-history")
           ? { history: [] }
           : String(url).includes("/trades?")
-            ? (opts.trades ?? [])
+            ? { data: opts.trades ?? [], pagination: { next_cursor: null } }
             : [];
       return new Response(JSON.stringify(body), { status: 200 });
     }),
