@@ -16,17 +16,17 @@ import { isWorkerHealthy } from "@/lib/worker-health";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "MirrorWeather Shadow Bot — Paper Copy Follower" },
+      { title: "Mirror — Wallet Research & Paper Simulation" },
       {
         name: "description",
         content:
           "Autonomous read-only Polymarket wallet follower with a persistent paper-copy simulation: source trades, proportional paper fills, positions, P&L, worker health.",
       },
-      { property: "og:title", content: "MirrorWeather Shadow Bot — Paper Copy Follower" },
+      { property: "og:title", content: "Mirror — Wallet Research & Paper Simulation" },
       {
         property: "og:description",
         content:
-          "Persistent, autonomous paper-copy follower for a fixed Polymarket wallet. Simulation only — no orders, no credentials.",
+          "Public wallet research and isolated paper-account observations. No live orders or trading credentials.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -37,7 +37,6 @@ export const Route = createFileRoute("/")({
 
 function Dashboard() {
   const [tab, setTab] = useState<TabKey>("overview");
-  const [weatherOpen, setWeatherOpen] = useState(false);
   const [operatorEmail, setOperatorEmail] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const { data } = useShadowDashboard();
@@ -62,7 +61,6 @@ function Dashboard() {
     : null;
 
   const openWeather = () => {
-    setWeatherOpen(true);
     setTab("strategies");
   };
 
@@ -70,7 +68,6 @@ function Dashboard() {
     <Shell
       tab={tab}
       onTabChange={(next) => {
-        if (next !== "strategies") setWeatherOpen(false);
         setTab(next);
       }}
       health={health}
@@ -83,7 +80,7 @@ function Dashboard() {
       {tab === "overview" ? (
         <OverviewView onOpenWeather={openWeather} onOpenActivity={() => setTab("activity")} />
       ) : null}
-      {tab === "strategies" ? <StrategiesView initialWeatherOpen={weatherOpen} /> : null}
+      {tab === "strategies" ? <StrategiesView initialWeatherOpen={true} /> : null}
       {tab === "activity" ? <ActivityView /> : null}
       {tab === "research" ? <ResearchView /> : null}
       {tab === "system" ? <SystemView /> : null}
