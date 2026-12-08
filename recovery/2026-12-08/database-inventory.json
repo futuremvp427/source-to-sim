@@ -1,0 +1,314 @@
+[
+  {
+    "bytes": 3004145664,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "copyability_observations"
+  },
+  {
+    "bytes": 1538121728,
+    "estimated_rows": 1268,
+    "schemaname": "public",
+    "table_name": "sports_shadow_telemetry_events"
+  },
+  {
+    "bytes": 913481728,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "source_events"
+  },
+  {
+    "bytes": 535650304,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "paper_trades"
+  },
+  {
+    "bytes": 425492480,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "pipeline_audit"
+  },
+  {
+    "bytes": 412491776,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "experiment_event_state"
+  },
+  {
+    "bytes": 371744768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_source_fills"
+  },
+  {
+    "bytes": 139804672,
+    "estimated_rows": 47,
+    "schemaname": "public",
+    "table_name": "alerts"
+  },
+  {
+    "bytes": 63029248,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "order_previews"
+  },
+  {
+    "bytes": 53338112,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "experiment_source_position_state"
+  },
+  {
+    "bytes": 42852352,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "paper_settlements"
+  },
+  {
+    "bytes": 31866880,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "compatibility_checks"
+  },
+  {
+    "bytes": 26484736,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_signals"
+  },
+  {
+    "bytes": 23740416,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "paper_positions"
+  },
+  {
+    "bytes": 19488768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "source_position_state"
+  },
+  {
+    "bytes": 13680640,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_lifecycle_triggers"
+  },
+  {
+    "bytes": 12410880,
+    "estimated_rows": 500,
+    "schemaname": "public",
+    "table_name": "sports_market_matches"
+  },
+  {
+    "bytes": 2465792,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "general_activity"
+  },
+  {
+    "bytes": 2277376,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_source_sell_events"
+  },
+  {
+    "bytes": 991232,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "us_market_scans"
+  },
+  {
+    "bytes": 581632,
+    "estimated_rows": 3,
+    "schemaname": "public",
+    "table_name": "sports_shadow_alerts"
+  },
+  {
+    "bytes": 360448,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "candidate_fingerprint"
+  },
+  {
+    "bytes": 335872,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "paper_experiments"
+  },
+  {
+    "bytes": 237568,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "candidate_metrics"
+  },
+  {
+    "bytes": 172032,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "candidate_scores"
+  },
+  {
+    "bytes": 147456,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_experiment_epochs"
+  },
+  {
+    "bytes": 98304,
+    "estimated_rows": 27,
+    "schemaname": "public",
+    "table_name": "worker_status"
+  },
+  {
+    "bytes": 73728,
+    "estimated_rows": 4,
+    "schemaname": "public",
+    "table_name": "http_rate_limits"
+  },
+  {
+    "bytes": 65536,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "paper_buy_notification_cursor"
+  },
+  {
+    "bytes": 65536,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_venue_capability"
+  },
+  {
+    "bytes": 65536,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_wallet_cursor"
+  },
+  {
+    "bytes": 65536,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "worker_checkpoints"
+  },
+  {
+    "bytes": 49152,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "candidate_watchlist"
+  },
+  {
+    "bytes": 49152,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_quote_observations"
+  },
+  {
+    "bytes": 49152,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_integrity_audits"
+  },
+  {
+    "bytes": 49152,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_kalshi_source_events"
+  },
+  {
+    "bytes": 49152,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_paper_fills"
+  },
+  {
+    "bytes": 49152,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "tracked_wallets"
+  },
+  {
+    "bytes": 40960,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "user_roles"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "integration_status"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "live_order_intents"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "live_pilot_state"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "live_safety_state"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_kalshi_paper_fills"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_milestone_snapshots"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_settlements"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_wallet_coverage"
+  },
+  {
+    "bytes": 32768,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "wallet_reconcile_leases"
+  },
+  {
+    "bytes": 24576,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_kalshi_paper_positions"
+  },
+  {
+    "bytes": 24576,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_kalshi_settlements"
+  },
+  {
+    "bytes": 24576,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_paper_positions"
+  },
+  {
+    "bytes": 16384,
+    "estimated_rows": 0,
+    "schemaname": "public",
+    "table_name": "sports_shadow_kalshi_trader_qualification"
+  }
+]
