@@ -232,3 +232,26 @@ describe("capacity + fingerprint", () => {
     expect(capacityScore(computeMetrics({ trades: [], positions: [], nowSeconds: T0 }))).toBeNull();
   });
 });
+
+
+describe("wallet evidence integrity", () => {
+  it("does not infer settlement from a zero mark alone", () => {
+    const m = computeMetrics({ trades: [trade()], positions: [position({ redeemable: false, currentValue: 0, cashPnl: -10 })], nowSeconds: T0 });
+    expect(m.settledSampleCount).toBe(0);
+    expect(m.metrics["pnlAllTime"]?.value).toBeNull();
+  });
+
+  it("does not silently turn missing P&L into zero", () => {
+    const m = computeMetrics({ trades: [trade()], positions: [position(), position({ asset: "missing", cashPnl: null, realizedPnl: null })], nowSeconds: T0 });
+    for (const key of ["pnlAllTime", "realizedPnl", "pnl7d", "pnl30d", "roi", "winRate", "profitFactor", "top1Concentration"]) {
+      expect(m.metrics[key]?.value, key).toBeNull();
+    }
+  });
+
+  it("rejects ROI when a visible position is missing its cost basis", () => {
+    const m = computeMetrics({ trades: [trade()], positions: [position(), position({ asset: "missing-basis", initialValue: null })], nowSeconds: T0 });
+    expect(m.metrics["roi"]?.value).toBeNull();
+    expect(m.metrics["pnlAllTime"]?.value).toBe(10);
+    expect(m.metrics["pnlAllTime"]?.window).toContain("not lifetime");
+  });
+});
