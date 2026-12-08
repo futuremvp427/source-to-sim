@@ -171,7 +171,7 @@ describe("candidate research fail-closed: a reservation failure is retried like 
     const fake = makeReservationFake();
     fake.setThrows(true);
     currentFake = fake.supabaseAdmin;
-    const fetchSpy = vi.fn(async () => jsonResponse([{ timestamp: 1, side: "BUY", asset: "a" }]));
+    const fetchSpy = vi.fn(async () => jsonResponse({ data: [{ timestamp: 1, side: "BUY", token_id: "a" }], pagination: { next_cursor: null } }));
     vi.stubGlobal("fetch", fetchSpy);
 
     const promise = fetchPublicTrades("0xrecovers");
