@@ -1751,30 +1751,12 @@ const NO_PREVIEWS = {
   skippedReason: null as string | null,
 };
 
-/**
- * Order-preview generation is best-effort: a Polymarket US outage must never
- * break autonomous public-wallet ingestion.
- */
+/** Retired authenticated venue preview stage: paper accounting only. */
 async function generatePreviewsSafely(
-  experimentId: string,
-  wallet: string,
+  _experimentId: string,
+  _wallet: string,
 ): Promise<typeof NO_PREVIEWS> {
-  try {
-    // Bounded, self-throttled public weather-availability scan. Its result is
-    // what triggers automatic rechecks of previously unmatched source markets.
-    const { runAvailabilityScan } = await import("./pmus/availability.server");
-    await runAvailabilityScan();
-    const { generatePendingPreviews } = await import("./pmus/previews.server");
-    const result = await generatePendingPreviews(experimentId, {}, undefined, wallet);
-    return {
-      created: result.created,
-      ineligible: result.ineligible,
-      failed: result.failed,
-      skippedReason: result.skippedReason,
-    };
-  } catch {
-    return { ...NO_PREVIEWS, skippedReason: "Order-preview generation was skipped after an error." };
-  }
+  return { ...NO_PREVIEWS, skippedReason: "Order-preview generation retired in the paper-only build." };
 }
 
 /** Settlement automation is best-effort and must never break ingestion. */
