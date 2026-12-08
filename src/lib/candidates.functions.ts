@@ -73,3 +73,11 @@ export const setCandidateStatusFn = createServerFn({ method: "POST" })
     const { setCandidateStatus } = await import("./candidates/research.server");
     return setCandidateStatus(data.candidateId, data.status);
   });
+
+/** Explicit administrator-only discovery preview; no watchlist or account writes. */
+export const previewWalletDiscoveryFn = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .handler(async () => {
+    const { previewWalletDiscovery } = await import("./candidates/discovery.server");
+    return previewWalletDiscovery();
+  });
