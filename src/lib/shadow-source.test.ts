@@ -38,6 +38,11 @@ describe("Data API v2 source URL", () => {
     expect(url).toContain("cursor=cursor-1");
     expect(url).not.toContain("offset=");
   });
+
+  it("can narrow an already-bootstrapped catch-up to one second before its durable checkpoint", () => {
+    const url = buildTradesV2Url(PAGE_SIZE, "0xaaa", undefined, 999);
+    expect(url).toContain("start=999");
+  });
 });
 
 describe("event counters", () => {
