@@ -9,8 +9,7 @@ import type { PmusAuthDiagnosis } from "./pmus/diagnose.server";
 export const diagnosePmusAuthFn = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .handler(async (): Promise<PmusAuthDiagnosis> => {
-    const { diagnosePmusAuth } = await import("./pmus/diagnose.server");
-    return diagnosePmusAuth();
+    throw new Error("Authenticated venue connection retired in the paper-only build");
   });
 
 /** Account Setup + Approval Queue read model. Never returns credentials. Admin-only. */
@@ -25,8 +24,7 @@ export const getPmusPanel = createServerFn({ method: "GET" })
 export const verifyPmusConnectionFn = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .handler(async (): Promise<PmusConnectionStatus> => {
-    const { verifyPmusConnection } = await import("./pmus/verify.server");
-    return verifyPmusConnection();
+    throw new Error("Authenticated venue connection retired in the paper-only build");
   });
 
 const decisionSchema = z.object({
@@ -47,12 +45,13 @@ export const decidePmusPreview = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((input: unknown) => decisionSchema.parse(input))
   .handler(async ({ data }) => {
+    if (data.decision === "approve") return { ok: false as const, error: "Order-preview approval retired in the paper-only build" };
     const { decidePreview } = await import("./pmus/previews.server");
     const result = await decidePreview(data.previewId, data.decision);
     if (!result.ok) return result;
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const expected = data.decision === "approve" ? "READY_FOR_MANUAL_EXECUTION" : "REJECTED";
+    const expected = "REJECTED";
     const { data: row, error } = await supabaseAdmin
       .from("order_previews")
       .select("status")
