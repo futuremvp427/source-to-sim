@@ -4,8 +4,8 @@ Snapshot date: 2026-12-08
 
 ## Canonical source
 - GitHub repo: futuremvp427/source-to-sim
-- Backup branch: backup/lovable-mirror-trader-2026-12-08
-- Snapshot commit: f55652db4d975cdfd45165fc43d0acc4db33c8b5
+- Backup branch: backup/lovable-mirror-trader-2026-12-08-final
+- Snapshot base commit: f98609e9a521460c5de9fb553875681f8c1053cd
 - Lovable project: Mirror Trader Dashboard
 - Lovable project id: 4b638e7d-0e5f-4bf3-92cc-48cb757308fc
 - Lovable workspace id: 55jDbK5Ew52fdQEeVVT9
