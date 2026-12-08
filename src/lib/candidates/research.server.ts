@@ -12,6 +12,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { parseSourceSide } from "../shadow-core";
 import { DATA_API_HOST, reserveRequestSlot } from "../http-rate-limit.server";
 import { evaluateCandidatePersistence } from "./consistency.server";
+import { collectTradeEvidenceSample } from "./trade-evidence";
 
 import {
   RESEARCH_BATCH_SIZE,
@@ -205,49 +206,47 @@ export async function resolveHandle(handle: string, signal?: AbortSignal): Promi
   }
 }
 
-export async function fetchPublicTrades(wallet: string, signal?: AbortSignal): Promise<CandidateTrade[]> {
-  const out: CandidateTrade[] = [];
-  let cursor: string | null = null;
-  const seenCursors = new Set<string>();
-  for (let page = 0; page < TRADE_PAGES; page += 1) {
-    const url = new URL(`${DATA_API}/v2/trades`);
-    url.searchParams.set("user", wallet);
-    url.searchParams.set("taker_only", "false");
-    url.searchParams.set("limit", String(TRADE_PAGE_SIZE));
-    url.searchParams.set("start", "1");
-    if (cursor) url.searchParams.set("cursor", cursor);
-
-    const json = await getJson(url.toString(), { signal });
-    const rows =
-      json && typeof json === "object" && Array.isArray((json as { data?: unknown }).data)
-        ? ((json as { data: Json[] }).data)
-        : [];
-    for (const r of rows) {
-      // Fail closed: an unrecognized/missing side is never treated as a BUY.
-      const side = parseSourceSide(r["side"]);
-      if (side === null) continue;
-      out.push({
-        asset: str(r["asset"] ?? r["token_id"]),
-        size: num(r["size"]),
-        price: num(r["price"]),
-        ts: num(r["timestamp"]),
-        title: str(r["title"]),
-        slug: str(r["slug"]),
-        outcome: str(r["outcome"]),
-        side,
-      } as CandidateTrade);
-    }
-
-    const next =
-      json && typeof json === "object"
-        ? (json as { pagination?: { next_cursor?: unknown } }).pagination?.next_cursor
-        : null;
-    if (typeof next !== "string" || next.length === 0) break;
-    if (seenCursors.has(next)) break;
-    seenCursors.add(next);
-    cursor = next;
+export async function fetchCandidateTradeEvidence(wallet: string, signal?: AbortSignal) {
+  const sample = await collectTradeEvidenceSample({
+    wallet,
+    pageSize: TRADE_PAGE_SIZE,
+    maxPages: TRADE_PAGES,
+    fetchJson: (url) => getJson(url, { signal }),
+  });
+  const trades: CandidateTrade[] = [];
+  for (const r of sample.rows) {
+    // Reject unrecognized sides; never manufacture a BUY.
+    const side = parseSourceSide(r["side"]);
+    const asset = str(r["asset"] ?? r["token_id"]);
+    const size = numOrNull(r["size"]);
+    const price = numOrNull(r["price"]);
+    const ts = numOrNull(r["timestamp"]);
+    if (side === null || !asset || size === null || size <= 0 ||
+        price === null || price < 0 || price > 1 ||
+        ts === null || !Number.isSafeInteger(ts) || ts <= 0) continue;
+    trades.push({
+      asset, size, price, ts, side,
+      title: str(r["title"]),
+      slug: str(r["slug"]),
+      outcome: str(r["outcome"]),
+    });
   }
-  return out;
+  return {
+    trades,
+    evidence: {
+      wallet: sample.wallet,
+      pagesFetched: sample.pagesFetched,
+      scanStatus: sample.scanStatus,
+      rowsReceived: sample.rows.length,
+      rowsAccepted: trades.length,
+      rowsRejected: sample.rows.length - trades.length,
+      qualificationEvidenceVerified: false as const,
+    },
+  };
+}
+
+export async function fetchPublicTrades(wallet: string, signal?: AbortSignal): Promise<CandidateTrade[]> {
+  return (await fetchCandidateTradeEvidence(wallet, signal)).trades;
 }
 
 export async function fetchPublicPositions(wallet: string, signal?: AbortSignal): Promise<CandidatePosition[]> {
@@ -700,10 +699,8 @@ export async function runCandidateResearch(signal?: AbortSignal): Promise<Resear
     }
     // One candidate's public-API failure must never abort the bounded cohort.
     try {
-    let trades: CandidateTrade[] = [];
-    let positions: CandidatePosition[] = [];
-    trades = await fetchPublicTrades(row.wallet, deadline.signal);
-    positions = await fetchPublicPositions(row.wallet, deadline.signal);
+    const { trades, evidence } = await fetchCandidateTradeEvidence(row.wallet, deadline.signal);
+    const positions = await fetchPublicPositions(row.wallet, deadline.signal);
 
     const metrics = computeMetrics({ trades, positions, nowSeconds });
     const fingerprint = computeFingerprint(trades);
@@ -783,6 +780,7 @@ export async function runCandidateResearch(signal?: AbortSignal): Promise<Resear
           copyability: copy.completeness,
           copyabilityComponents: copy.components,
           metrics: metrics.completeness,
+          tradeEvidence: evidence,
         } as never,
         strengths: strengths as never,
         risks: risks as never,
