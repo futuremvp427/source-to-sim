@@ -25,7 +25,7 @@ export type HealthReport = {
   checks: HealthCheck[];
 };
 
-const PUBLIC_DATA_API = "https://data-api.polymarket.com/trades?limit=1";
+const PUBLIC_DATA_API = "https://data-api.polymarket.com/v2/trades?limit=1";
 const HEALTH_HTTP_TIMEOUT_MS = 8_000;
 /**
  * Every open dashboard tab polls runSelfCheck on its own client-side timer
