@@ -2008,7 +2008,7 @@ export async function refreshCandidateResearchSafely(
 export async function runExperimentCycle(
   experiment: Experiment,
   baseWorkerId: string,
-  tradesCache?: TradesRequestCache,
+  tradesCache?: TradesV2RequestCache,
 ): Promise<CycleResult> {
   const ranAt = new Date().toISOString();
   const lockId = workerIdFor(experiment);
