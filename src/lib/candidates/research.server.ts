@@ -207,18 +207,27 @@ export async function resolveHandle(handle: string, signal?: AbortSignal): Promi
 
 export async function fetchPublicTrades(wallet: string, signal?: AbortSignal): Promise<CandidateTrade[]> {
   const out: CandidateTrade[] = [];
+  let cursor: string | null = null;
+  const seenCursors = new Set<string>();
   for (let page = 0; page < TRADE_PAGES; page += 1) {
-    const json = await getJson(
-      `${DATA_API}/trades?user=${wallet}&takerOnly=false&limit=${TRADE_PAGE_SIZE}&offset=${page * TRADE_PAGE_SIZE}`,
-      { signal },
-    );
-    const rows = Array.isArray(json) ? (json as Json[]) : [];
+    const url = new URL(`${DATA_API}/v2/trades`);
+    url.searchParams.set("user", wallet);
+    url.searchParams.set("taker_only", "false");
+    url.searchParams.set("limit", String(TRADE_PAGE_SIZE));
+    url.searchParams.set("start", "1");
+    if (cursor) url.searchParams.set("cursor", cursor);
+
+    const json = await getJson(url.toString(), { signal });
+    const rows =
+      json && typeof json === "object" && Array.isArray((json as { data?: unknown }).data)
+        ? ((json as { data: Json[] }).data)
+        : [];
     for (const r of rows) {
       // Fail closed: an unrecognized/missing side is never treated as a BUY.
       const side = parseSourceSide(r["side"]);
       if (side === null) continue;
       out.push({
-        asset: str(r["asset"]),
+        asset: str(r["asset"] ?? r["token_id"]),
         size: num(r["size"]),
         price: num(r["price"]),
         ts: num(r["timestamp"]),
@@ -228,7 +237,15 @@ export async function fetchPublicTrades(wallet: string, signal?: AbortSignal): P
         side,
       } as CandidateTrade);
     }
-    if (rows.length < TRADE_PAGE_SIZE) break;
+
+    const next =
+      json && typeof json === "object"
+        ? (json as { pagination?: { next_cursor?: unknown } }).pagination?.next_cursor
+        : null;
+    if (typeof next !== "string" || next.length === 0) break;
+    if (seenCursors.has(next)) break;
+    seenCursors.add(next);
+    cursor = next;
   }
   return out;
 }

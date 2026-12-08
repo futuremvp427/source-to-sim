@@ -12,6 +12,7 @@ const {
   MAX_TRADES_OFFSET,
   CatchupProgressionError,
   buildTradesUrl,
+  buildTradesV2Url,
   fetchFixedPages,
   CycleAbortedError,
 } = await import("./shadow.server");
@@ -24,6 +25,18 @@ describe("source completeness", () => {
     expect(urls.length).toBeGreaterThan(0);
     expect(src).toContain('export const TAKER_ONLY_PARAM = "takerOnly=false";');
     for (const u of urls) expect(u).toMatch(/takerOnly=false|\$\{TAKER_ONLY_PARAM\}/);
+  });
+});
+
+describe("Data API v2 source URL", () => {
+  it("uses the v2 cursor endpoint and explicitly includes maker-side fills", () => {
+    const url = buildTradesV2Url(PAGE_SIZE, "0xaaa", "cursor-1");
+    expect(url).toContain("/v2/trades?");
+    expect(url).toContain("user=0xaaa");
+    expect(url).toContain("taker_only=false");
+    expect(url).toContain("start=1");
+    expect(url).toContain("cursor=cursor-1");
+    expect(url).not.toContain("offset=");
   });
 });
 
@@ -416,7 +429,7 @@ describe("source ingest real cancellation", () => {
   });
 
   it("threads the cycle signal from runExperimentCycle's source_ingest into fetchSourceWindow", () => {
-    expect(src).toMatch(/fetchSourceWindow\([\s\S]{0,300}?cycleAbort\.signal,[\s\S]{0,200}?\)/);
+    expect(src).toMatch(/fetchSourceWindowV2\([\s\S]{0,300}?cycleAbort\.signal,[\s\S]{0,200}?\)/);
     expect(src).toContain("AbortSignal.timeout(12_000)");
   });
 });

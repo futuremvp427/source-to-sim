@@ -599,6 +599,121 @@ export function buildTradesUrl(
   return `${DATA_API}/trades?user=${wallet}&${TAKER_ONLY_PARAM}&limit=${limit}&offset=${offset}${window}`;
 }
 
+
+/**
+ * Data API v2 replacement for the retired v1 /trades route.
+ * v2 is cursor-paginated and returns { data, pagination } with snake_case fields.
+ * The legacy offset helpers above remain for regression tests and historical reference,
+ * but production ingestion uses this path.
+ */
+export type TradesV2Page = { data: Json[]; nextCursor: string | null };
+export type TradesV2RequestCache = Map<string, Promise<TradesV2Page>>;
+
+export function buildTradesV2Url(
+  limit: number,
+  wallet: string = TARGET_WALLET,
+  cursor?: string,
+): string {
+  const url = new URL(`${DATA_API}/v2/trades`);
+  url.searchParams.set("user", wallet);
+  url.searchParams.set("taker_only", "false");
+  url.searchParams.set("limit", String(limit));
+  // Explicitly request full available history; pagination still stops as soon
+  // as the durable checkpoint has been covered.
+  url.searchParams.set("start", "1");
+  if (cursor) url.searchParams.set("cursor", cursor);
+  return url.toString();
+}
+
+async function getTradesV2Page(
+  url: string,
+  signal?: AbortSignal,
+  cache?: TradesV2RequestCache,
+): Promise<TradesV2Page> {
+  const fetchOnce = async (fetchSignal?: AbortSignal, deadlineAt?: number): Promise<TradesV2Page> => {
+    const json = await getJson(url, 3, fetchSignal, deadlineAt);
+    if (!json || typeof json !== "object" || !Array.isArray((json as { data?: unknown }).data)) {
+      throw new Error(`${url.split("?")[0]} returned an unexpected v2 trades shape`);
+    }
+    const pagination = (json as { pagination?: { next_cursor?: unknown } }).pagination;
+    const nextCursor =
+      pagination && typeof pagination.next_cursor === "string" && pagination.next_cursor.length > 0
+        ? pagination.next_cursor
+        : null;
+    return { data: (json as { data: Json[] }).data, nextCursor };
+  };
+
+  if (!cache) return fetchOnce(signal);
+  const existing = cache.get(url);
+  if (existing) return existing;
+
+  const ownController = new AbortController();
+  const deadlineAt = Date.now() + SHARED_TRADES_FETCH_DEADLINE_MS;
+  const hardTimer = setTimeout(() => ownController.abort(), SHARED_TRADES_FETCH_DEADLINE_MS);
+  const promise = fetchOnce(ownController.signal, deadlineAt).finally(() => clearTimeout(hardTimer));
+  promise.catch(() => cache.delete(url));
+  cache.set(url, promise);
+  return promise;
+}
+
+async function fetchSourceWindowV2(
+  wallet: string,
+  bootstrapped: boolean,
+  catchupBoundary: number | null,
+  signal?: AbortSignal,
+  cache?: TradesV2RequestCache,
+  maxCatchupPages?: number,
+): Promise<{ raw: Json[]; pagesFetched: number }> {
+  const raw: Json[] = [];
+  let pagesFetched = 0;
+  let cursor: string | undefined;
+  const seenCursors = new Set<string>();
+
+  if (bootstrapped && catchupBoundary === null) {
+    throw new MissingCatchupBoundaryError(
+      "Bootstrapped worker has neither a checkpoint nor a follow_from_ts to catch up against",
+    );
+  }
+
+  for (;;) {
+    if (signal?.aborted) throw new CycleAbortedError();
+
+    const page = await getTradesV2Page(buildTradesV2Url(PAGE_SIZE, wallet, cursor), signal, cache);
+    pagesFetched += 1;
+    raw.push(...page.data);
+
+    if (!bootstrapped) {
+      if (pagesFetched >= BOOTSTRAP_PAGES || page.nextCursor === null) {
+        return { raw, pagesFetched };
+      }
+    } else {
+      let coversCheckpoint = false;
+      for (const r of page.data) {
+        const ts = Number(r["timestamp"]);
+        if (Number.isFinite(ts) && ts > 0 && ts < catchupBoundary!) {
+          coversCheckpoint = true;
+          break;
+        }
+      }
+      if (coversCheckpoint || page.nextCursor === null) {
+        return { raw, pagesFetched };
+      }
+      if (maxCatchupPages !== undefined && pagesFetched >= maxCatchupPages) {
+        throw new CatchupPageBudgetExceededError(
+          `Bounded catch-up budget of ${maxCatchupPages} pages exhausted before covering checkpoint ${catchupBoundary}`,
+        );
+      }
+    }
+
+    if (page.nextCursor === null) return { raw, pagesFetched };
+    if (seenCursors.has(page.nextCursor)) {
+      throw new CatchupProgressionError("Data API v2 trades cursor repeated without progression");
+    }
+    seenCursors.add(page.nextCursor);
+    cursor = page.nextCursor;
+  }
+}
+
 /** Raised when a windowed catch-up cannot prove it moved backwards in time. */
 export class CatchupProgressionError extends Error {}
 
@@ -1694,7 +1809,7 @@ export async function runIngestCycle(workerId: string): Promise<MultiCycleResult
   // those duplicates to a single upstream request while leaving each
   // experiment's own checkpoint/accounting fully independent (see
   // TradesRequestCache doc comment). Never carried across cycles.
-  const tradesCache: TradesRequestCache = new Map();
+  const tradesCache: TradesV2RequestCache = new Map();
   // Experiments hold independent leases, checkpoints and books, so a small
   // concurrent batch cannot overlap execution for the same experiment. Batching
   // lets every enabled experiment finish inside one scheduler cycle, which is
@@ -1893,7 +2008,7 @@ export async function refreshCandidateResearchSafely(
 export async function runExperimentCycle(
   experiment: Experiment,
   baseWorkerId: string,
-  tradesCache?: TradesRequestCache,
+  tradesCache?: TradesV2RequestCache,
 ): Promise<CycleResult> {
   const ranAt = new Date().toISOString();
   const lockId = workerIdFor(experiment);
@@ -2042,7 +2157,7 @@ export async function runExperimentCycle(
           // the cycle deadline had released the lease -- the same class of bug
           // already fixed for persistEvents/processPendingEvents. Pagination
           // semantics are unchanged; only cancellability is added.
-          fetchSourceWindow(
+          fetchSourceWindowV2(
             wallet,
             bootstrapped,
             resolveCatchupBoundary(checkpoint?.last_source_ts, experiment.follow_from_ts),

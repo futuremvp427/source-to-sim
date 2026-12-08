@@ -88,7 +88,7 @@ function mockHangingFetch(hangOn?: string): void {
         });
       }
       const body = String(url).includes("/trades?")
-        ? [
+        ? { data: [
             {
               asset: "0xasset",
               size: 10,
@@ -99,7 +99,7 @@ function mockHangingFetch(hangOn?: string): void {
               outcome: "Yes",
               side: "BUY",
             },
-          ]
+          ], pagination: { next_cursor: null } }
         : String(url).includes("public-search")
           ? { profiles: [] }
           : [];
