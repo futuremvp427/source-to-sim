@@ -81,7 +81,7 @@ export function CandidateSection() {
       <ActiveCandidatePaperSection />
       <Panel
         title="Research / Candidate Watchlist"
-        subtitle="RESEARCH / SHADOW ONLY — candidates are never followed automatically. Weekly figures are a user-observed leaderboard snapshot, not verified long-term P&L."
+        subtitle="RESEARCH / SHADOW ONLY — candidates are never followed automatically. Weekly figures are a user-observed leaderboard snapshot. Legacy scores and bounded position samples are not verified lifetime performance or qualification."
         action={
           <button
             type="button"
@@ -208,26 +208,26 @@ export function CandidateSection() {
                   <div className="text-right">
                     <p className="text-lg font-semibold tabular-nums">{scoreText(c.finalScore)}</p>
                     <p className="text-[11px] text-muted-foreground">
-                      Final score · {c.scoreStatus ?? "NOT_SCORED"} · completeness {pct(c.scoreCompleteness)}
+                      Legacy research score · {c.scoreStatus ?? "NOT_SCORED"} · completeness {pct(c.scoreCompleteness)}
                     </p>
                   </div>
                 </div>
 
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-4">
                   <Cell label="Weekly rank / P&L" value={`${c.weeklyRank ?? "—"} · ${usd(c.weeklyPnl)}`} />
-                  <Cell label="7d settled P&L" value={usd(c.pnl7d)} />
-                  <Cell label="30d settled P&L" value={usd(c.pnl30d)} />
-                  <Cell label="All-time settled P&L" value={usd(c.pnlAllTime)} />
+                  <Cell label="7d position sample P&L" value={usd(c.pnl7d)} />
+                  <Cell label="30d position sample P&L" value={usd(c.pnl30d)} />
+                  <Cell label="Visible position P&L sample" value={usd(c.pnlAllTime)} />
                   <Cell label="Sample (fills / settled)" value={`${c.sampleCount} / ${c.settledSampleCount ?? "—"}`} />
                   <Cell label="Weather share" value={pct(c.weatherShare)} />
-                  <Cell label="Mirror similarity" value={scoreText(c.mirrorSimilarity)} />
+                  <Cell label="Weather reference similarity" value={scoreText(c.mirrorSimilarity)} />
                   <Cell label="Profit quality" value={scoreText(c.profitQuality)} />
                   <Cell
                     label="Copyability"
                     value={`${scoreText(c.copyability)} (data ${pct(c.copyabilityCompleteness)})`}
                   />
                   <Cell label="Consistency / capacity" value={`${scoreText(c.consistency)} / ${scoreText(c.capacity)}`} />
-                  <Cell label="Coverage" value={`${day(c.coverageStart)} → ${day(c.coverageEnd)}`} />
+                  <Cell label="Sample timestamp range" value={`${day(c.coverageStart)} → ${day(c.coverageEnd)}`} />
                   <Cell
                     label="Last activity"
                     value={c.lastActivityTs ? new Date(c.lastActivityTs * 1000).toISOString().slice(0, 16).replace("T", " ") : "Unavailable"}

@@ -5,7 +5,7 @@ import { requireAdmin } from "./admin-auth";
 import type { DashboardData } from "./shadow.server";
 
 /** Read model for the dashboard. Read-only. */
-export const getShadowDashboard = createServerFn({ method: "GET" }).handler(
+export const getShadowDashboard = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<DashboardData> => {
     const { loadDashboard } = await import("./shadow.server");
     const dashboard = await loadDashboard();

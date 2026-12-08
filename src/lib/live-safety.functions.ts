@@ -16,25 +16,22 @@ export const setKillSwitch = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((data) => z.object({ engaged: z.boolean() }).parse(data))
   .handler(async ({ data, context }): Promise<SafetyActionResult> => {
-    const { engageKillSwitch, releaseKillSwitch } = await import("./live-safety.server");
-    return data.engaged
-      ? engageKillSwitch(context.userId)
-      : releaseKillSwitch(context.userId);
+    if (!data.engaged) throw new Error("Live activation is retired in the paper-only build");
+    const { engageKillSwitch } = await import("./live-safety.server");
+    return engageKillSwitch(context.userId);
   });
 
 export const armLiveActivation = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
-  .handler(async ({ context }): Promise<SafetyActionResult> => {
-    const { armActivation } = await import("./live-safety.server");
-    return armActivation(context.userId);
+  .handler(async (): Promise<SafetyActionResult> => {
+    throw new Error("Live activation is retired in the paper-only build");
   });
 
 export const confirmLiveActivation = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((data) => z.object({ confirmPhrase: z.string() }).parse(data))
-  .handler(async ({ data, context }): Promise<SafetyActionResult> => {
-    const { confirmActivation } = await import("./live-safety.server");
-    return confirmActivation(context.userId, data.confirmPhrase);
+  .handler(async (): Promise<SafetyActionResult> => {
+    throw new Error("Live activation is retired in the paper-only build");
   });
 
 export const abortLiveActivation = createServerFn({ method: "POST" })

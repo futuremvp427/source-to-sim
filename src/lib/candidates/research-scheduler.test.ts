@@ -99,7 +99,7 @@ function mockHangingFetch(hangOn?: string): void {
               outcome: "Yes",
               side: "BUY",
             },
-          ], pagination: { next_cursor: null } }
+          ], pagination: { has_more: false, next_cursor: null } }
         : String(url).includes("public-search")
           ? { profiles: [] }
           : [];
@@ -113,7 +113,7 @@ const workerWrites = () => writes.filter((w) => w.table === "worker_status");
 const candidate = (id: string): Row => ({
   id,
   handle: id,
-  wallet: `0x${id.padEnd(40, "0")}`,
+  wallet: `0x${Array.from(id).map((ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("").padEnd(40, "0").slice(0, 40)}`,
   wallet_resolved: true,
   source: "USER_OBSERVED_WEEKLY_LEADERBOARD_SNAPSHOT",
   status: "RESEARCH",
