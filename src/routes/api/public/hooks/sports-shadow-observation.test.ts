@@ -1,49 +1,33 @@
 import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
 
-import { describe, expect, it } from "vitest";
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => (options: unknown) => options,
+}));
+
+import { Route } from "./sports-shadow-observation";
 
 const source = readFileSync(new URL("./sports-shadow-observation.ts", import.meta.url), "utf8");
+const handlers = (Route as unknown as { server: { handlers: Record<string, () => Response> } }).server.handlers;
 
-describe("sports shadow OBSERVATION job scheduler hook authorization contract", () => {
-  it("keeps the mutating scheduler hook POST-only", () => {
-    expect(source).toMatch(/handlers:\s*\{[\s\S]*?POST:\s*\(\{\s*request\s*\}\)\s*=>\s*handle\(request\)/);
-    expect(source).not.toMatch(/\bGET\s*:/);
+describe("sports-shadow-observation retirement contract", () => {
+  it("exposes only a POST retirement response", () => {
+    expect(Object.keys(handlers)).toEqual(["POST"]);
+    expect(handlers.POST!().status).toBe(410);
   });
 
-  it("requires the dedicated SPORTS_SHADOW_HOOK_SECRET", () => {
-    expect(source).toContain('process.env["SPORTS_SHADOW_HOOK_SECRET"]');
-    expect(source).toContain("status: 401");
+  it("returns a deterministic retirement message", async () => {
+    expect(await handlers.POST!().json()).toEqual({ error: "Sports research lane retired" });
   });
 
-  it("checks the secret via the dedicated fail-closed helper, not an inline comparison that could silently accept an empty/undefined expected value", () => {
-    expect(source).toContain("checkSportsShadowSecret(provided, expected)");
+  it("has no worker, database, external transport or credential dependency", () => {
+    expect(source.match(/^import .*$/gm)).toEqual(['import { createFileRoute } from "@tanstack/react-router";']);
+    expect(source).not.toMatch(/import\s*\(|\bfetch\s*\(|supabase|process\.env|runSportsShadow|checkSportsShadowSecret|parseSportsShadowConfig/i);
+    expect(source).not.toMatch(/createOrder|submitOrder|cancelOrder|private[_-]?key|setInterval|setTimeout/i);
   });
 
-  it("reads the credential only from the dedicated x-sports-shadow-secret header", () => {
-    expect(source).toContain('request.headers.get("x-sports-shadow-secret")');
-  });
-
-  it("never accepts the generic apikey header or a browser-visible Supabase key as a scheduler fallback", () => {
-    expect(source).not.toContain('"apikey"');
-    expect(source).not.toMatch(/SUPABASE_(?:ANON|PUBLISHABLE)_KEY/);
-    expect(source).not.toMatch(/VITE_SUPABASE/);
-    expect(source).not.toMatch(/PUBLIC_SUPABASE/);
-  });
-
-  it("validates config and fails closed before invoking the job", () => {
-    expect(source).toContain("parseSportsShadowConfig(");
-    expect(source).toMatch(/if\s*\(\s*!configResult\.ok\s*\)/);
-  });
-
-  it("never references live-trading, order-placement, or authenticated-credential identifiers", () => {
-    expect(source).not.toMatch(/createOrder|submitOrder|cancelOrder|KALSHI_API_KEY|KALSHI_PRIVATE_KEY|LIVE_EXECUTION|PMUS_LIVE|KALSHI_LIVE|private[_-]?key/i);
-  });
-
-  it("never uses a timer/daemon/sleep-as-scheduling pattern", () => {
-    expect(source).not.toMatch(/setInterval|while\s*\(\s*true\s*\)|setTimeout/);
-  });
-
-  it("CODEX P2-1: invokes runSportsShadowCycle with the 'observation' lane, never 'both' or 'source'", () => {
-    expect(source).toMatch(/runSportsShadowCycle\(configResult\.config,\s*\{\},\s*"observation"\)/);
+  it("has no conditional reactivation path", () => {
+    expect(source).toMatch(/POST:\s*\(\)\s*=>\s*Response\.json\(\{ error: "Sports research lane retired" \}, \{ status: 410 \}\)/);
+    expect(source).not.toMatch(/\b(?:if|switch|await)\s*\(?/);
   });
 });
