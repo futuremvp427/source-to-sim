@@ -9,9 +9,9 @@ import { Chip } from "./terminal";
 
 export const TABS = [
   { key: "overview", label: "Overview", icon: LayoutGrid },
-  { key: "strategies", label: "Strategies", icon: Wallet },
-  { key: "activity", label: "Activity", icon: Activity },
+  { key: "strategies", label: "Wallets", icon: Wallet },
   { key: "research", label: "Research", icon: FlaskConical },
+  { key: "activity", label: "Paper P&L", icon: Activity },
   { key: "system", label: "System", icon: Server },
 ] as const;
 
@@ -40,7 +40,7 @@ export function Shell({
           <div className="flex min-w-0 items-center gap-2">
             <span className="text-sm font-black tracking-[0.3em] text-foreground">MIRROR</span>
             <span className="hidden truncate text-[11px] text-muted-foreground sm:inline">
-              Paper copy simulator
+              Wallet research · paper only
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
