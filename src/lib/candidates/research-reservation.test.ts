@@ -75,9 +75,9 @@ describe("candidate research reservation gating: only data-api.polymarket.com is
   it("fetchPublicTrades (data-api /trades) claims a reservation before fetching", async () => {
     const fake = makeReservationFake();
     currentFake = fake.supabaseAdmin;
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([])));
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ data: [], pagination: { has_more: false, next_cursor: null } })));
 
-    await fetchPublicTrades("0xcandidate");
+    await fetchPublicTrades("0x" + "a".repeat(40));
 
     const reserveCalls = fake.rpcCalls.filter((c) => c.name === "reserve_http_request_slot");
     expect(reserveCalls.length).toBeGreaterThanOrEqual(1);
@@ -138,13 +138,13 @@ describe("candidate research reservation pacing: concurrent /trades + /positions
     const fetchTimes: number[] = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => {
+      vi.fn(async (url: string) => {
         fetchTimes.push(Date.now());
-        return jsonResponse([]);
+        return jsonResponse(url.includes("/v2/trades") ? { data: [], pagination: { has_more: false, next_cursor: null } } : []);
       }),
     );
 
-    const both = Promise.all([fetchPublicTrades("0xa"), fetchPublicPositions("0xa")]);
+    const both = Promise.all([fetchPublicTrades("0x" + "a".repeat(40)), fetchPublicPositions("0xa")]);
     await vi.advanceTimersByTimeAsync(MIN_REQUEST_INTERVAL_MS_FOR_TEST + 100);
     await both;
 
@@ -163,7 +163,7 @@ describe("candidate research fail-closed: a reservation failure is retried like 
     const fetchSpy = vi.fn(async () => jsonResponse([]));
     vi.stubGlobal("fetch", fetchSpy);
 
-    await expect(fetchPublicTrades("0xfails")).rejects.toBeInstanceOf(ReservationUnavailableError);
+    await expect(fetchPublicTrades("0x" + "a".repeat(40))).rejects.toBeInstanceOf(ReservationUnavailableError);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -171,10 +171,10 @@ describe("candidate research fail-closed: a reservation failure is retried like 
     const fake = makeReservationFake();
     fake.setThrows(true);
     currentFake = fake.supabaseAdmin;
-    const fetchSpy = vi.fn(async () => jsonResponse({ data: [{ timestamp: 1, side: "BUY", token_id: "a" }], pagination: { next_cursor: null } }));
+    const fetchSpy = vi.fn(async () => jsonResponse({ data: [{ timestamp: 1, side: "BUY", token_id: "a", size: 1, price: 0.5 }], pagination: { has_more: false, next_cursor: null } }));
     vi.stubGlobal("fetch", fetchSpy);
 
-    const promise = fetchPublicTrades("0xrecovers");
+    const promise = fetchPublicTrades("0x" + "a".repeat(40));
     // Flip to success before getJson's 2nd (final) attempt fires -- the
     // 400ms fixed retry delay between attempts gives real time for this.
     setTimeout(() => fake.setThrows(false), 50);
@@ -194,7 +194,7 @@ describe("candidate research deadline semantics: an abort during the reservation
     const controller = new AbortController();
     controller.abort();
 
-    await expect(fetchPublicTrades("0xaborted", controller.signal)).rejects.toThrow(
+    await expect(fetchPublicTrades("0x" + "a".repeat(40), controller.signal)).rejects.toThrow(
       /research deadline reached/,
     );
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -216,13 +216,13 @@ describe("candidate research deadline semantics: an abort during the reservation
           err.name = "AbortError";
           throw err;
         }
-        return jsonResponse([]);
+        return jsonResponse({ data: [], pagination: { has_more: false, next_cursor: null } });
       }),
     );
 
     // Pre-seed the queue so the NEXT reservation must wait a real interval,
     // giving the abort below a window to land mid-wait.
-    await fetchPublicTrades("0xseed");
+    await fetchPublicTrades("0x" + "a".repeat(40));
 
     const controller = new AbortController();
     let rejected: unknown;
@@ -231,7 +231,7 @@ describe("candidate research deadline semantics: an abort during the reservation
     // expect(promise).rejects...` on the next line) races Node's
     // unhandledRejection detection against when the promise actually
     // settles during the timer flush below.
-    fetchPublicTrades("0xabortedmidwait", controller.signal).catch((err) => {
+    fetchPublicTrades("0x" + "a".repeat(40), controller.signal).catch((err) => {
       rejected = err;
     });
     controller.abort();
