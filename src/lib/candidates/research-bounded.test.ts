@@ -126,7 +126,7 @@ function mockFetch(opts: { hang?: boolean; hangOn?: string; trades?: unknown[] }
         : String(url).includes("prices-history")
           ? { history: [] }
           : String(url).includes("/trades?")
-            ? { data: opts.trades ?? [], pagination: { next_cursor: null } }
+            ? { data: opts.trades ?? [], pagination: { has_more: false, next_cursor: null } }
             : [];
       return new Response(JSON.stringify(body), { status: 200 });
     }),
@@ -152,7 +152,7 @@ afterEach(() => {
 const resolvedRow = (id: string): Row => ({
   id,
   handle: id,
-  wallet: `0x${id.padEnd(40, "0")}`,
+  wallet: `0x${Array.from(id).map((ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("").padEnd(40, "0").slice(0, 40)}`,
   wallet_resolved: true,
   source: "USER_OBSERVED_WEEKLY_LEADERBOARD_SNAPSHOT",
   status: "RESEARCH",
