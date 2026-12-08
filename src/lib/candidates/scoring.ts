@@ -175,7 +175,8 @@ export type CandidateMetrics = {
 const DAY = 86_400;
 
 function settled(p: CandidatePosition): boolean {
-  return p.redeemable || (p.currentValue !== null && p.currentValue <= 0.000001);
+  // A zero market mark alone is not evidence of resolution.
+  return p.redeemable;
 }
 
 function positionEndTs(p: CandidatePosition): number | null {
@@ -201,6 +202,8 @@ export function computeMetrics(input: {
       : "no coverage";
 
   const settledPositions = positions.filter(settled);
+  const knownPnl = settledPositions.filter((p) => p.cashPnl !== null && Number.isFinite(p.cashPnl));
+  const pnlComplete = knownPnl.length === settledPositions.length;
   const dated = settledPositions.filter((p) => positionEndTs(p) !== null);
   const datedCompleteness = settledPositions.length ? dated.length / settledPositions.length : 0;
 
@@ -209,21 +212,23 @@ export function computeMetrics(input: {
     const cutoff = nowSeconds - days * DAY;
     const rows = dated.filter((p) => (positionEndTs(p) as number) >= cutoff);
     if (rows.length === 0) return null;
-    return rows.reduce((s, p) => s + (p.cashPnl ?? 0), 0);
+    if (rows.some((p) => p.cashPnl === null || !Number.isFinite(p.cashPnl))) return null;
+    return rows.reduce((s, p) => s + (p.cashPnl as number), 0);
   };
 
   out["pnl7d"] = metric(pnlInWindow(7), "settled markets ending in last 7d", datedCompleteness);
   out["pnl30d"] = metric(pnlInWindow(30), "settled markets ending in last 30d", datedCompleteness);
 
-  const allTimePnl = settledPositions.length
-    ? settledPositions.reduce((s, p) => s + (p.cashPnl ?? 0), 0)
+  const allTimePnl = settledPositions.length && pnlComplete
+    ? knownPnl.reduce((s, p) => s + (p.cashPnl as number), 0)
     : null;
-  out["pnlAllTime"] = metric(allTimePnl, `settled positions (${windowLabel})`, settledPositions.length ? 1 : 0);
+  out["pnlAllTime"] = metric(allTimePnl, `visible redeemable position sample (${windowLabel}); not lifetime P&L`, settledPositions.length ? knownPnl.length / settledPositions.length : 0);
 
-  const realized = positions.length
-    ? positions.reduce((s, p) => s + (p.realizedPnl ?? 0), 0)
+  const realizedRows = positions.filter((p) => p.realizedPnl !== null && Number.isFinite(p.realizedPnl));
+  const realized = positions.length && realizedRows.length === positions.length
+    ? realizedRows.reduce((s, p) => s + (p.realizedPnl as number), 0)
     : null;
-  out["realizedPnl"] = metric(realized, "all visible positions", positions.length ? 1 : 0);
+  out["realizedPnl"] = metric(realized, "visible position sample; not lifetime P&L", positions.length ? realizedRows.length / positions.length : 0);
 
   out["closedSampleCount"] = metric(
     settledPositions.length || null,
@@ -274,27 +279,28 @@ export function computeMetrics(input: {
     .sort((a, b) => b - a);
   const grossProfit = profits.reduce((s, v) => s + v, 0);
   const conc = (n: number): number | null =>
-    grossProfit > 0 ? profits.slice(0, n).reduce((s, v) => s + v, 0) / grossProfit : null;
+    pnlComplete && grossProfit > 0 ? profits.slice(0, n).reduce((s, v) => s + v, 0) / grossProfit : null;
   out["top1Concentration"] = metric(conc(1), "settled winners", settledPositions.length ? 1 : 0);
   out["top5Concentration"] = metric(conc(5), "settled winners", settledPositions.length ? 1 : 0);
 
   const losses = settledPositions.map((p) => p.cashPnl ?? 0).filter((v) => v < 0);
   const grossLoss = Math.abs(losses.reduce((s, v) => s + v, 0));
   out["profitFactor"] = metric(
-    grossLoss > 0 ? grossProfit / grossLoss : null,
+    pnlComplete && grossLoss > 0 ? grossProfit / grossLoss : null,
     "settled positions",
     settledPositions.length >= 10 ? 1 : settledPositions.length / 10,
   );
 
   const wins = settledPositions.filter((p) => (p.cashPnl ?? 0) > 0).length;
   out["winRate"] = metric(
-    settledPositions.length ? wins / settledPositions.length : null,
+    pnlComplete && settledPositions.length ? wins / settledPositions.length : null,
     "settled positions",
     settledPositions.length >= 10 ? 1 : settledPositions.length / 10,
   );
 
-  const invested = settledPositions.reduce((s, p) => s + (p.initialValue ?? 0), 0);
-  out["roi"] = metric(invested > 0 && allTimePnl !== null ? allTimePnl / invested : null, "settled positions", invested > 0 ? 1 : 0);
+  const basisRows = settledPositions.filter((p) => p.initialValue !== null && Number.isFinite(p.initialValue) && p.initialValue >= 0);
+  const invested = basisRows.reduce((s, p) => s + (p.initialValue as number), 0);
+  out["roi"] = metric(basisRows.length === settledPositions.length && invested > 0 && allTimePnl !== null ? allTimePnl / invested : null, "visible redeemable position sample", settledPositions.length ? basisRows.length / settledPositions.length : 0);
 
   const ordered = [...dated].sort((a, b) => (positionEndTs(a) ?? 0) - (positionEndTs(b) ?? 0));
   let cum = 0;
@@ -305,7 +311,7 @@ export function computeMetrics(input: {
     peak = Math.max(peak, cum);
     maxDd = Math.max(maxDd, peak - cum);
   }
-  out["maxDrawdownEstimate"] = metric(ordered.length >= 5 ? maxDd : null, "settled positions by end date", datedCompleteness);
+  out["maxDrawdownEstimate"] = metric(pnlComplete && ordered.length === settledPositions.length && ordered.length >= 5 ? maxDd : null, "visible redeemable positions by end date; not equity drawdown", datedCompleteness);
 
   const hidden = positions
     .filter((p) => !settled(p))
