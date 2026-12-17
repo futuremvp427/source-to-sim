@@ -635,15 +635,12 @@ async function getTradesV2Page(
 ): Promise<TradesV2Page> {
   const fetchOnce = async (fetchSignal?: AbortSignal, deadlineAt?: number): Promise<TradesV2Page> => {
     const json = await getJson(url, 3, fetchSignal, deadlineAt);
-    if (!json || typeof json !== "object" || !Array.isArray((json as { data?: unknown }).data)) {
-      throw new Error(`${url.split("?")[0]} returned an unexpected v2 trades shape`);
-    }
-    const pagination = (json as { pagination?: { next_cursor?: unknown } }).pagination;
-    const nextCursor =
-      pagination && typeof pagination.next_cursor === "string" && pagination.next_cursor.length > 0
-        ? pagination.next_cursor
-        : null;
-    return { data: (json as { data: Json[] }).data, nextCursor };
+    // Use the same strict envelope contract as candidate research. A missing
+    // continuation must never masquerade as terminal checkpoint coverage.
+    const data = decodeV2TradePage(json);
+    const pagination = (json as { pagination: { next_cursor?: string | null } }).pagination;
+    const nextCursor = tradePageHasMore(data, PAGE_SIZE) ? pagination.next_cursor! : null;
+    return { data, nextCursor };
   };
 
   if (!cache) return fetchOnce(signal);
@@ -695,6 +692,14 @@ async function fetchSourceWindowV2(
       cache,
     );
     pagesFetched += 1;
+    // Reject cyclic continuation even if this page would otherwise satisfy
+    // a bootstrap or checkpoint stopping condition.
+    if (page.nextCursor !== null) {
+      if (seenCursors.has(page.nextCursor)) {
+        throw new CatchupProgressionError("Data API v2 trades cursor repeated without progression");
+      }
+      seenCursors.add(page.nextCursor);
+    }
     raw.push(...page.data);
 
     if (!bootstrapped) {
@@ -721,10 +726,6 @@ async function fetchSourceWindowV2(
     }
 
     if (page.nextCursor === null) return { raw, pagesFetched };
-    if (seenCursors.has(page.nextCursor)) {
-      throw new CatchupProgressionError("Data API v2 trades cursor repeated without progression");
-    }
-    seenCursors.add(page.nextCursor);
     cursor = page.nextCursor;
   }
 }
