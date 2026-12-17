@@ -128,6 +128,29 @@ export function SystemView() {
       </TerminalCard>
 
       <TerminalCard
+        title="Paper-account accounting consistency"
+        subtitle="Reference account only · stored balances · not an independent ledger audit"
+      >
+        {data?.paperBookIntegrity ? (
+          <div className="space-y-2 text-xs">
+            <p className={data.paperBookIntegrity.valid ? "text-muted-foreground" : "text-[var(--loss)]"}>
+              {data.paperBookIntegrity.valid ? "Stored balances agree within $0.01" : "Discrepancy detected — verify with a consistent database snapshot"}
+            </p>
+            <dl className="space-y-1">
+              <Row label="Book capital difference">
+                {data.paperBookIntegrity.bookDifference === null ? "Unavailable" : `${data.paperBookIntegrity.bookDifference.toFixed(6)}`}
+              </Row>
+              <Row label="Realized P&L difference">
+                {data.paperBookIntegrity.realizedDifference === null ? "Unavailable" : `${data.paperBookIntegrity.realizedDifference.toFixed(6)}`}
+              </Row>
+            </dl>
+            {data.paperBookIntegrity.issues.map(issue => <p key={issue} className="text-[var(--loss)]">{issue}</p>)}
+            <p className="text-muted-foreground">Concurrent updates can cause temporary differences. No balances are changed by this check.</p>
+          </div>
+        ) : <p className="text-xs text-muted-foreground">Accounting consistency unavailable.</p>}
+      </TerminalCard>
+
+      <TerminalCard
         title="Worker & data health"
         subtitle="Autonomy, persistence and provenance"
         action={
