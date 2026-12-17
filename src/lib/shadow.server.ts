@@ -2128,18 +2128,20 @@ export async function runExperimentCycle(
         // this was moved inside the deadline race, a hang here left heartbeat_at
         // advancing on lease acquisition but stage_ms/last_error/poll_failures
         // frozen forever, indistinguishable in worker_status from a permanent hang.
-        const { data: checkpoint } = await timed("checkpoint_load", async () =>
+        const { data: checkpoint, error: checkpointReadError } = await timed("checkpoint_load", async () =>
           supabaseAdmin.from("worker_checkpoints").select("*").eq("id", lockId).maybeSingle(),
         );
+        if (checkpointReadError) throw new Error(`Checkpoint read failed: ${checkpointReadError.message}`);
         const bootstrapped = checkpoint?.bootstrap_complete ?? false;
 
         // First ever run: shadow-copy only from go-live onwards.
         if (experiment.follow_from_ts === null) {
           const goLive = Math.floor(Date.now() / 1000);
-          await supabaseAdmin
+          const { error: goLiveError } = await supabaseAdmin
             .from("paper_experiments")
             .update({ follow_from_ts: goLive, updated_at: new Date().toISOString() })
             .eq("id", experiment.id);
+          if (goLiveError) throw new Error(`Follower start persistence failed: ${goLiveError.message}`);
           experiment.follow_from_ts = goLive;
           await raiseAlert(
             "info",
@@ -2266,7 +2268,8 @@ export async function runExperimentCycle(
     const newest = events.length ? Math.max(...events.map((e) => e.sourceTs)) : 0;
     const lagSeconds = newest > 0 ? Math.max(0, Math.round(Date.now() / 1000 - newest)) : null;
 
-    await supabaseAdmin.from("worker_checkpoints").upsert({
+    if (cycleAbort.signal.aborted) throw new CycleAbortedError();
+    const { error: checkpointWriteError } = await supabaseAdmin.from("worker_checkpoints").upsert({
       id: lockId,
       wallet,
       last_source_ts: Math.max(newest, checkpoint?.last_source_ts ?? 0),
@@ -2275,6 +2278,7 @@ export async function runExperimentCycle(
       bootstrap_complete: true,
       updated_at: new Date().toISOString(),
     });
+    if (checkpointWriteError) throw new Error(`Checkpoint write failed: ${checkpointWriteError.message}`);
 
     const { data: statusRow } = await supabaseAdmin
       .from("worker_status")
