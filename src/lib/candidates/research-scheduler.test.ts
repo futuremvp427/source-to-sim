@@ -14,6 +14,7 @@ let watchlist: Row[] = [];
 let runState: Row | null = null;
 
 function result(table: string, op: string): { data: unknown; error: null } {
+  if (table === "http_rate_limits") return { data: null, error: null };
   if (table === "candidate_watchlist" && op === "select") return { data: watchlist, error: null };
   if (table === "candidate_metrics" && op === "select") return { data: [], error: null };
   if (table === "worker_status" && op === "select") return { data: runState, error: null };
@@ -24,7 +25,7 @@ function result(table: string, op: string): { data: unknown; error: null } {
 function from(table: string) {
   const st = { op: "select" };
   const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "is", "in", "gte", "lt", "order", "limit", "maybeSingle"]) b[m] = () => b;
+  for (const m of ["select", "eq", "is", "in", "gte", "lt", "order", "limit", "maybeSingle", "abortSignal"]) b[m] = () => b;
   for (const m of ["insert", "update", "upsert"] as const) {
     b[m] = (payload: Row) => {
       st.op = m;
