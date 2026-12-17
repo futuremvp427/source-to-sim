@@ -84,3 +84,15 @@ export const acknowledgeAlerts = createServerFn({ method: "POST" })
   await supabaseAdmin.from("alerts").update({ acknowledged: true }).eq("acknowledged", false);
   return { ok: true as const };
 });
+
+/** Manual read-only cash-flow consistency audit of the reference paper account. */
+export const auditPaperLedger = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .handler(async () => {
+    try {
+      const { auditReferencePaperLedger } = await import("./paper-ledger-integrity.server");
+      return { ok: true as const, result: await auditReferencePaperLedger() };
+    } catch {
+      return { ok: false as const, error: "Ledger audit unavailable; retry when the database is reachable." };
+    }
+  });
