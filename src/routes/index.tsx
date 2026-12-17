@@ -36,22 +36,25 @@ export const Route = createFileRoute("/")({
 });
 
 function Dashboard() {
-  const [operatorEmail, setOperatorEmail] = useState<string | null>(null);
+  const [operator, setOperator] = useState<{ id: string; email: string } | null>(null);
   const [ready, setReady] = useState(false);
   const queryClient = useQueryClient();
 
   useEffect(() => {
     let active = true;
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+    let previousUserId: string | null = null;
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
-      if (event === "SIGNED_OUT") {
+      const user = session?.user;
+      const nextUserId = user?.id ?? null;
+      // Clear all private cached queries and mutations before rendering a
+      // different identity. Email changes and token refreshes are not switches.
+      if (nextUserId !== previousUserId || nextUserId === null) {
         queryClient.clear();
-        setOperatorEmail(null);
-        setReady(true);
-      } else if (event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "USER_UPDATED") {
-        setOperatorEmail(session?.user.email ?? null);
-        setReady(true);
+        previousUserId = nextUserId;
       }
+      setOperator(user ? { id: user.id, email: user.email ?? "Operator" } : null);
+      setReady(true);
     });
     return () => {
       active = false;
@@ -59,7 +62,7 @@ function Dashboard() {
     };
   }, [queryClient]);
 
-  if (!ready || !operatorEmail) return (
+  if (!ready || !operator) return (
     <main className="mx-auto max-w-md space-y-4 px-4 py-16">
       <h1 className="text-xl font-semibold">Mirror — private operator dashboard</h1>
       <p className="text-sm text-muted-foreground">{ready ? "Administrator sign-in is required to view research and paper account data." : "Checking operator session…"}</p>
@@ -67,23 +70,30 @@ function Dashboard() {
     </main>
   );
 
-  return <OperatorDashboard key={operatorEmail} operatorEmail={operatorEmail} />;
+  return <OperatorDashboard key={operator.id} operatorEmail={operator.email} />;
 }
 
 function OperatorDashboard({ operatorEmail }: { operatorEmail: string }) {
   const [tab, setTab] = useState<TabKey>("overview");
   const queryClient = useQueryClient();
-  const { data, isError } = useShadowDashboard();
+  const { data, isError, isPending, refetch } = useShadowDashboard();
 
   if (isError) return (
     <main className="mx-auto max-w-md space-y-4 px-4 py-16">
       <h1 className="text-xl font-semibold">Dashboard unavailable</h1>
       <p className="text-sm text-muted-foreground">Administrator access or the data service could not be verified.</p>
+      <button type="button" onClick={() => void refetch()} className="rounded border border-border px-3 py-2 text-sm">Retry</button>
       <button type="button" onClick={async () => { await supabase.auth.signOut(); queryClient.clear(); }} className="rounded border border-border px-3 py-2 text-sm">Sign out</button>
     </main>
   );
 
-  const worker = data?.worker;
+  if (isPending || !data) return (
+    <main className="mx-auto max-w-md px-4 py-16">
+      <p className="text-sm text-muted-foreground">Verifying administrator access and loading dashboard…</p>
+    </main>
+  );
+
+  const worker = data.worker;
   const health = worker
     ? {
         label: isWorkerHealthy(worker)
