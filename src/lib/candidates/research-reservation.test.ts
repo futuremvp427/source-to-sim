@@ -29,10 +29,21 @@ function makeReservationFake() {
   const nextRequestAt = new Map<string, number>();
   const rpcCalls: { name: string; args: unknown }[] = [];
   let throws = false;
+  let cooldown: string | null = null;
 
   const supabaseAdmin = {
+    from: (_table: string) => {
+      const builder = {
+        select: () => builder,
+        eq: () => builder,
+        abortSignal: () => builder,
+        maybeSingle: async () => ({ data: cooldown ? { blocked_until: cooldown, reason: "test cooldown" } : null, error: null }),
+      };
+      return builder;
+    },
     rpc: (name: string, args: unknown) => {
       rpcCalls.push({ name, args });
+      if (name === "record_http_rate_limit") cooldown = (args as { p_blocked_until: string }).p_blocked_until;
       if (name !== "reserve_http_request_slot") {
         return chainableRpc({ data: null, error: null });
       }
@@ -256,5 +267,7 @@ describe("candidate research rate-limit response", () => {
     const writes = fake.rpcCalls.filter(c => c.name === "record_http_rate_limit");
     expect(writes).toHaveLength(1);
     expect(writes[0]?.args).toMatchObject({ p_host: "data-api.polymarket.com", p_reason: "Retry-After 120000ms" });
+    await expect(getJson("https://data-api.polymarket.com/positions")).rejects.toThrow("cooldown");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });
