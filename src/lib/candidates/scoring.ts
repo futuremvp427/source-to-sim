@@ -670,24 +670,29 @@ export function copyabilityScore(samples: readonly SlippageSample[]): CompositeS
   );
 }
 
-/** Research-only robustness stress tests. */
+/** Bounded position-sample sensitivity, not a reconciled wallet stress test.
+ * Unknown P&L must not become zero. Per-share costs and delay effects require
+ * matched fills and independent price evidence, which this legacy input lacks.
+ */
 export function robustness(input: {
-  settledProfits: readonly number[];
+  settledProfits: readonly (number | null)[];
   slippageCents: readonly number[];
   tradeCount: number;
 }): Record<string, number | null> {
-  const profits = [...input.settledProfits].sort((a, b) => b - a);
+  const profits = input.settledProfits.filter((v): v is number => v !== null && Number.isFinite(v));
+  const complete = profits.length === input.settledProfits.length && profits.length > 0;
   const total = profits.reduce((s, v) => s + v, 0);
+  const wins = profits.filter(v => v > 0).sort((a,b) => b-a);
   const drop = (n: number): number | null =>
-    profits.length > n ? total - profits.slice(0, n).reduce((s, v) => s + v, 0) : null;
-  const cost = (cents: number): number | null =>
-    input.tradeCount > 0 ? total - (cents / 100) * input.tradeCount : null;
+    complete && wins.length >= n && profits.length > n
+      ? total - wins.slice(0, n).reduce((s,v) => s+v,0)
+      : null;
   return {
     exLargestWin: drop(1),
     exTop5Wins: drop(5),
-    minus1Cent: cost(1),
-    minus2Cents: cost(2),
-    delay60s: input.slippageCents.length ? total - (median([...input.slippageCents]) ?? 0) / 100 * input.tradeCount : null,
+    minus1Cent: null,
+    minus2Cents: null,
+    delay60s: null,
     delay300s: null,
   };
 }
