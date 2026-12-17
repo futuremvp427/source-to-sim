@@ -241,3 +241,20 @@ describe("candidate research deadline semantics: an abort during the reservation
     expect((rejected as Error).message).toMatch(/research deadline reached/);
   });
 });
+
+describe("candidate research rate-limit response", () => {
+  it("records a shared host cooldown and does not immediately retry a Data API 429", async () => {
+    const fake = makeReservationFake();
+    currentFake = fake.supabaseAdmin;
+    const fetchSpy = vi.fn(async () => new Response("rate limited", {
+      status: 429,
+      headers: { "Retry-After": "120" },
+    }));
+    vi.stubGlobal("fetch", fetchSpy);
+    await expect(getJson("https://data-api.polymarket.com/v2/trades")).rejects.toThrow("rate limited research");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const writes = fake.rpcCalls.filter(c => c.name === "record_http_rate_limit");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.args).toMatchObject({ p_host: "data-api.polymarket.com", p_reason: "Retry-After 120000ms" });
+  });
+});
