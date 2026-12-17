@@ -7,6 +7,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 import { fetchAllRows } from "./db-pagination";
+import { checkPaperBook } from "./paper-account-integrity";
 import { createV2TradesReader, decodeV2TradePage, tradePageHasMore } from "./polymarket-data-v2";
 import {
   classifyWorker,
@@ -2474,6 +2475,18 @@ export async function loadDashboard() {
     : null;
 
   const positions = positionsRes.data ?? [];
+  // Diagnostic only: separate reads can straddle an atomic accounting update.
+  // A discrepancy is evidence to investigate, never authorization to repair.
+  const paperBookIntegrity = checkPaperBook({
+    startingCash: Number(experiment.starting_cash),
+    cash: Number(experiment.cash),
+    realizedPnl: Number(experiment.realized_pnl),
+    positions: positions.map(p => ({
+      shares: Number(p.shares),
+      costBasis: Number(p.cost_basis),
+      realizedPnl: Number(p.realized_pnl),
+    })),
+  });
   const open: DashboardOpenPosition[] = positions
     .filter((p) => Number(p.shares) > 0)
     .map((p) => {
@@ -2610,6 +2623,7 @@ export async function loadDashboard() {
       createdAt: a.created_at,
       acknowledged: a.acknowledged,
     })),
+    paperBookIntegrity,
     degradedIdentityCount: (eventsRes.data ?? []).filter((e) => e.identity_degraded).length,
     sourceCompleteness: {
       status: "COMPLETE AS AVAILABLE FROM PUBLIC API" as const,
