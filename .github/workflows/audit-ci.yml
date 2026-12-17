@@ -154,6 +154,17 @@ jobs:
         env:
           SPORTS_SHADOW_PG_INTEGRATION: "1"
         run: bun run test src/lib/sports-shadow/pg-integration.test.ts
+      - name: Generate candidate permission migration in disposable checkout
+        run: |
+          set -eu
+          supabase migration new --help
+          supabase migration new wallet_paper_server_only_grants
+          migration="$(find supabase/migrations -maxdepth 1 -type f -name '*_wallet_paper_server_only_grants.sql')"
+          test -n "$migration"
+          test -f "$migration"
+          cp supabase/release-review/wallet_paper_server_only_grants.sql "$migration"
+          printf 'Generated migration: %s\n' "$migration"
+          sha256sum "$migration"
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
