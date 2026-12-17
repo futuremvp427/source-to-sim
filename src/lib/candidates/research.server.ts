@@ -10,7 +10,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 import { parseSourceSide } from "../shadow-core";
-import { DATA_API_HOST, reserveRequestSlot } from "../http-rate-limit.server";
+import { DATA_API_HOST, parseRetryAfterMs, recordHostRateLimit, reserveRequestSlot } from "../http-rate-limit.server";
 import { evaluateCandidatePersistence } from "./consistency.server";
 import { collectTradeEvidenceSample } from "./trade-evidence";
 
@@ -127,6 +127,8 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+class ResearchRateLimitedError extends Error {}
+
 export async function getJson(
   url: string,
   opts: { attempts?: number | undefined; signal?: AbortSignal | undefined } = {},
@@ -158,12 +160,17 @@ export async function getJson(
         headers: { accept: "application/json" },
         signal: combineSignals(opts.signal, REQUEST_TIMEOUT_MS),
       });
+      if (host === DATA_API_HOST && res.status === 429) {
+        await recordHostRateLimit(host, parseRetryAfterMs(res.headers.get("retry-after")));
+        throw new ResearchRateLimitedError("Public Data API rate limited research");
+      }
       if (!res.ok) throw new Error(`${url.split("?")[0]} responded ${res.status}`);
       return (await res.json()) as unknown;
     } catch (err) {
       if (opts.signal?.aborted) throw new ResearchBudgetExhaustedError("research deadline reached");
+      if (err instanceof ResearchRateLimitedError) throw err;
       lastErr = err;
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 400));
+      if (i < attempts - 1) await sleep(400, opts.signal);
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("request failed");
