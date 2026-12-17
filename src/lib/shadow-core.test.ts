@@ -10,6 +10,7 @@ import {
   reconcileSourceState,
   replaySourcePositions,
   resolveMark,
+  freshStoredMark,
   MARK_MAX_AGE_MS,
 } from "./shadow-core";
 
@@ -232,5 +233,25 @@ describe("marks and open P&L", () => {
   it("reports open P&L as Unavailable without a mark", () => {
     expect(openPnl(10, 5, null)).toBeNull();
     expect(openPnl(10, 5, 0.8)).toBeCloseTo(3, 6);
+  });
+});
+
+describe("stored paper valuation mark validity", () => {
+  const now = Date.parse("2026-12-17T21:00:00Z");
+  const at = (age: number) => new Date(now - age).toISOString();
+
+  it("rejects stale, future, absent and invalid timestamps", () => {
+    for (const ts of [at(120_000), at(-1), null, "invalid"]) {
+      expect(freshStoredMark(0.5, ts, now)).toBeNull();
+    }
+  });
+
+  it("rejects invalid prices and preserves valid fresh zero and one marks", () => {
+    for (const price of [null, "", true, -0.01, 1.01, NaN, Infinity]) {
+      expect(freshStoredMark(price, at(1), now)).toBeNull();
+    }
+    expect(freshStoredMark(0, at(1), now)).toBe(0);
+    expect(freshStoredMark(1, at(1), now)).toBe(1);
+    expect(freshStoredMark("0.5", at(119_999), now)).toBe(0.5);
   });
 });
