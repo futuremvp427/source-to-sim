@@ -1,6 +1,5 @@
--- Test proposed grants correction only in disposable local CI; always roll back.
+-- Assert applied migration grants after a clean local database replay; do not repair the database in this test.
 BEGIN;
-\ir ../release-review/wallet_paper_server_only_grants.sql
 DO $$
 DECLARE t text; r text; p text;
 BEGIN
@@ -22,6 +21,6 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  RAISE NOTICE 'Proposed wallet/paper grants correction passed; transaction will roll back';
+  RAISE NOTICE 'Applied wallet/paper server-only grants verified on all twelve tables';
 END $$;
 ROLLBACK;

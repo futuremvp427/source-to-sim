@@ -1,5 +1,4 @@
--- PROPOSED release migration body, not yet in the migration chain.
--- Review with local CLI, generate a versioned migration, and validate before deployment.
+-- Server-only wallet/paper table grants; validate on an isolated database before deployment.
 -- Keep RLS enabled and preserve existing service_role grants.
 REVOKE ALL PRIVILEGES ON TABLE
   public.tracked_wallets,
