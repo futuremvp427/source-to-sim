@@ -62,7 +62,7 @@ export function parseSourceSide(v: unknown): Side | null {
  */
 export function normalizeSourceEvents(raw: RawTrade[], wallet: string): NormalizedEvent[] {
   const ordinal = new Map<string, number>();
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   const out: NormalizedEvent[] = [];
 
   for (const r of raw) {
@@ -95,8 +95,18 @@ export function normalizeSourceEvents(raw: RawTrade[], wallet: string): Normaliz
       identityBasis = "tx_hash_ordinal";
     }
 
-    if (seen.has(eventKey)) continue;
-    seen.add(eventKey);
+    // A repeated strong identity is a duplicate only if the economic details
+    // agree. A contradictory feed must not silently discard a possible fill.
+    // Abort before persistence; callers retain the existing retry/checkpoint path.
+    const fingerprint = JSON.stringify([asset, side, sourceTs, shares, price]);
+    const previous = seen.get(eventKey);
+    if (previous !== undefined) {
+      if (previous !== fingerprint) {
+        throw new Error("Conflicting economic details for a repeated source event identity");
+      }
+      continue;
+    }
+    seen.set(eventKey, fingerprint);
 
     out.push({
       eventKey,
@@ -711,6 +721,17 @@ export function applySell(
  * itself, so the honest response to a missed pass is Unavailable equity.
  */
 export const MARK_MAX_AGE_MS = 120_000;
+
+/** Validate a persisted price before using it in a current valuation. */
+export function freshStoredMark(mark: unknown, markTs: unknown, nowMs: number): number | null {
+  if (mark == null || (typeof mark !== "number" && (typeof mark !== "string" || mark.trim() === ""))) return null;
+  if (typeof markTs !== "string" || !Number.isFinite(nowMs)) return null;
+  const price = Number(mark);
+  const age = nowMs - Date.parse(markTs);
+  return Number.isFinite(price) && price >= 0 && price <= 1 &&
+    Number.isFinite(age) && age >= 0 && age < MARK_MAX_AGE_MS ? price : null;
+}
+
 
 export type MarkInput = {
   bestBid: number | null;

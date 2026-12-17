@@ -39,9 +39,9 @@ export function StrategiesView({ initialWeatherOpen = false }: { initialWeatherO
     const coverage = markCoverageView(category);
     return (
       <div className="space-y-3">
-        <BackButton label="All strategies" onClick={() => setWeatherOpen(false)} />
+        <BackButton label="Paper cohorts" onClick={() => setWeatherOpen(false)} />
         <TerminalCard
-          title="Weather sleeve"
+          title="Weather paper cohort"
           subtitle="Five V2 fair-comparison paper wallets — the only sleeve in master totals"
           action={<PaperLabel />}
         >
@@ -138,10 +138,10 @@ export function StrategiesView({ initialWeatherOpen = false }: { initialWeatherO
     );
   }
 
-  const cards = categoryCards(portfolio);
+  const cards = categoryCards(portfolio).filter((card) => card.allocated);
   return (
     <div className="space-y-3">
-      <TerminalCard title="Strategy categories" subtitle="Master allocation by sleeve">
+      <TerminalCard title="Paper wallet cohorts" subtitle="Allocated simulation cohorts only">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {cards.map((card) => {
             const active = card.status === "ACTIVE";

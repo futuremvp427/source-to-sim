@@ -10,6 +10,7 @@ import {
   reconcileSourceState,
   replaySourcePositions,
   resolveMark,
+  freshStoredMark,
   MARK_MAX_AGE_MS,
 } from "./shadow-core";
 
@@ -74,6 +75,27 @@ describe("event identity + idempotent replay", () => {
       ],
       WALLET,
     );
+    expect(events).toHaveLength(1);
+  });
+  it("rejects a repeated source ID when the economic details conflict", () => {
+    expect(() => normalizeSourceEvents([
+      { ...sameSecondBuy, id: "t1" },
+      { ...sameSecondBuy, id: "t1", size: 20 },
+    ], WALLET)).toThrow("Conflicting economic details");
+  });
+
+  it("rejects a repeated transaction-log identity when the side conflicts", () => {
+    expect(() => normalizeSourceEvents([
+      { ...sameSecondBuy, logIndex: 4 },
+      { ...sameSecondBuy, logIndex: 4, side: "SELL" },
+    ], WALLET)).toThrow("Conflicting economic details");
+  });
+
+  it("allows harmless metadata changes for repeated strong identities", () => {
+    const events = normalizeSourceEvents([
+      { ...sameSecondBuy, id: "t1" },
+      { ...sameSecondBuy, id: "t1", title: "Updated market title" },
+    ], WALLET);
     expect(events).toHaveLength(1);
   });
 });
@@ -211,5 +233,25 @@ describe("marks and open P&L", () => {
   it("reports open P&L as Unavailable without a mark", () => {
     expect(openPnl(10, 5, null)).toBeNull();
     expect(openPnl(10, 5, 0.8)).toBeCloseTo(3, 6);
+  });
+});
+
+describe("stored paper valuation mark validity", () => {
+  const now = Date.parse("2026-12-17T21:00:00Z");
+  const at = (age: number) => new Date(now - age).toISOString();
+
+  it("rejects stale, future, absent and invalid timestamps", () => {
+    for (const ts of [at(120_000), at(-1), null, "invalid"]) {
+      expect(freshStoredMark(0.5, ts, now)).toBeNull();
+    }
+  });
+
+  it("rejects invalid prices and preserves valid fresh zero and one marks", () => {
+    for (const price of [null, "", true, -0.01, 1.01, NaN, Infinity]) {
+      expect(freshStoredMark(price, at(1), now)).toBeNull();
+    }
+    expect(freshStoredMark(0, at(1), now)).toBe(0);
+    expect(freshStoredMark(1, at(1), now)).toBe(1);
+    expect(freshStoredMark("0.5", at(119_999), now)).toBe(0.5);
   });
 });

@@ -30,6 +30,7 @@ let config: DbConfig = { watchlist: [] };
 const writes: { table: string; op: string; payload: Row }[] = [];
 
 function result(table: string, op: string): { data: unknown; error: { message: string } | null } {
+  if (table === "http_rate_limits") return { data: null, error: null };
   if (table === "candidate_watchlist" && op === "select") {
     config.onWatchlistRead?.();
     return { data: config.watchlist, error: null };
@@ -58,7 +59,7 @@ function result(table: string, op: string): { data: unknown; error: { message: s
 function from(table: string) {
   const st = { op: "select" };
   const b: Record<string, unknown> = {};
-  const passthrough = ["select", "eq", "is", "in", "gte", "lt", "order", "limit", "maybeSingle"];
+  const passthrough = ["select", "eq", "is", "in", "gte", "lt", "order", "limit", "maybeSingle", "abortSignal"];
   for (const m of passthrough) b[m] = () => b;
   for (const m of ["insert", "update", "upsert"] as const) {
     b[m] = (payload: Row) => {
@@ -126,7 +127,7 @@ function mockFetch(opts: { hang?: boolean; hangOn?: string; trades?: unknown[] }
         : String(url).includes("prices-history")
           ? { history: [] }
           : String(url).includes("/trades?")
-            ? { data: opts.trades ?? [], pagination: { next_cursor: null } }
+            ? { data: opts.trades ?? [], pagination: { has_more: false, next_cursor: null } }
             : [];
       return new Response(JSON.stringify(body), { status: 200 });
     }),
@@ -152,7 +153,7 @@ afterEach(() => {
 const resolvedRow = (id: string): Row => ({
   id,
   handle: id,
-  wallet: `0x${id.padEnd(40, "0")}`,
+  wallet: `0x${Array.from(id).map((ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("").padEnd(40, "0").slice(0, 40)}`,
   wallet_resolved: true,
   source: "USER_OBSERVED_WEEKLY_LEADERBOARD_SNAPSHOT",
   status: "RESEARCH",

@@ -14,6 +14,7 @@ let watchlist: Row[] = [];
 let runState: Row | null = null;
 
 function result(table: string, op: string): { data: unknown; error: null } {
+  if (table === "http_rate_limits") return { data: null, error: null };
   if (table === "candidate_watchlist" && op === "select") return { data: watchlist, error: null };
   if (table === "candidate_metrics" && op === "select") return { data: [], error: null };
   if (table === "worker_status" && op === "select") return { data: runState, error: null };
@@ -24,7 +25,7 @@ function result(table: string, op: string): { data: unknown; error: null } {
 function from(table: string) {
   const st = { op: "select" };
   const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "is", "in", "gte", "lt", "order", "limit", "maybeSingle"]) b[m] = () => b;
+  for (const m of ["select", "eq", "is", "in", "gte", "lt", "order", "limit", "maybeSingle", "abortSignal"]) b[m] = () => b;
   for (const m of ["insert", "update", "upsert"] as const) {
     b[m] = (payload: Row) => {
       st.op = m;
@@ -99,7 +100,7 @@ function mockHangingFetch(hangOn?: string): void {
               outcome: "Yes",
               side: "BUY",
             },
-          ], pagination: { next_cursor: null } }
+          ], pagination: { has_more: false, next_cursor: null } }
         : String(url).includes("public-search")
           ? { profiles: [] }
           : [];
@@ -113,7 +114,7 @@ const workerWrites = () => writes.filter((w) => w.table === "worker_status");
 const candidate = (id: string): Row => ({
   id,
   handle: id,
-  wallet: `0x${id.padEnd(40, "0")}`,
+  wallet: `0x${Array.from(id).map((ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("").padEnd(40, "0").slice(0, 40)}`,
   wallet_resolved: true,
   source: "USER_OBSERVED_WEEKLY_LEADERBOARD_SNAPSHOT",
   status: "RESEARCH",

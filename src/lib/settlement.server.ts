@@ -18,6 +18,7 @@ import {
   decideResolution,
   decideResolutionWithGammaFallback,
   parseGammaOutcomePrices,
+  parsePublicMarketResolution,
   selectSettlementBatchByCursor,
   SETTLEMENT_BATCH_SIZE,
   type GammaResolutionEvidence,
@@ -151,33 +152,24 @@ async function attemptLookup(
     };
   }
 
-  let body: { closed?: boolean; tokens?: { token_id?: string; outcome?: string; winner?: boolean }[] };
+  let body: unknown;
   try {
-    body = (await res.json()) as typeof body;
+    body = await res.json();
   } catch {
     return { ok: false, type: "INVALID_JSON", status: res.status, summary: "response body was not JSON" };
   }
 
-  if (typeof body.closed !== "boolean" || !Array.isArray(body.tokens)) {
+  const market = parsePublicMarketResolution(body);
+  if (!market) {
     return {
       ok: false,
       type: "INVALID_RESPONSE_SHAPE",
       status: res.status,
-      summary: `missing closed/tokens (closed=${typeof body.closed}, tokens=${Array.isArray(body.tokens)})`,
+      summary: "invalid closed flag or token mapping",
     };
   }
 
-  return {
-    ok: true,
-    market: {
-      closed: body.closed,
-      tokens: body.tokens.map((t) => ({
-        tokenId: String(t.token_id ?? ""),
-        outcome: t.outcome ?? null,
-        winner: t.winner === true,
-      })),
-    },
-  };
+  return { ok: true, market };
 }
 
 /** Public CLOB resolution lookup with bounded transient retries. */

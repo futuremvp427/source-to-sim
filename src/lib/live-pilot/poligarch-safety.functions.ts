@@ -30,26 +30,22 @@ export const setPoligarchKillSwitch = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((data) => z.object({ engaged: z.boolean() }).parse(data))
   .handler(async ({ data, context }): Promise<void> => {
-    const { engagePoligarchKillSwitch, releasePoligarchKillSwitch } =
-      await import("./poligarch-safety.server");
-    return data.engaged
-      ? engagePoligarchKillSwitch(context.userId)
-      : releasePoligarchKillSwitch(context.userId);
+    if (!data.engaged) throw new Error("Pilot activation is retired in the paper-only build");
+    const { engagePoligarchKillSwitch } = await import("./poligarch-safety.server");
+    return engagePoligarchKillSwitch(context.userId);
   });
 
 export const enterPoligarchPreviewStage = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
-  .handler(async ({ context }): Promise<void> => {
-    const { enterPreviewStage } = await import("./poligarch-safety.server");
-    return enterPreviewStage(context.userId);
+  .handler(async (): Promise<void> => {
+    throw new Error("Pilot activation is retired in the paper-only build");
   });
 
 export const enterPoligarchLivePilotStage = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((data) => z.object({ confirmPhrase: z.string() }).parse(data))
-  .handler(async ({ data, context }): Promise<void> => {
-    const { enterLivePilotStage } = await import("./poligarch-safety.server");
-    return enterLivePilotStage(context.userId, data.confirmPhrase);
+  .handler(async (): Promise<void> => {
+    throw new Error("Pilot activation is retired in the paper-only build");
   });
 
 export const abortPoligarchToLocked = createServerFn({ method: "POST" })

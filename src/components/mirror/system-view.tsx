@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import {
   acknowledgeAlerts,
+  auditPaperLedger,
   runReconciliation,
   triggerIngest,
   updateShadowSettings,
@@ -22,9 +23,6 @@ import {
 } from "./comparison-panels";
 import { ObservationLogSection } from "./observation-panel";
 import { GeneralShadowSection } from "./general-shadow-panel";
-import { LiveSafetySection } from "./live-safety-panel";
-import { PoligarchLivePilotPanel } from "./poligarch-live-pilot-panel";
-import { PmusSection } from "./pmus-panels";
 
 function ago(seconds: number | null): string {
   if (seconds === null) return "never";
@@ -43,6 +41,7 @@ export function SystemView() {
     mutationFn: useServerFn(runReconciliation),
     onSuccess: invalidate,
   });
+  const ledgerAudit = useMutation({ mutationFn: useServerFn(auditPaperLedger) });
   const ackAlerts = useMutation({
     mutationFn: useServerFn(acknowledgeAlerts),
     onSuccess: invalidate,
@@ -124,9 +123,57 @@ export function SystemView() {
         {reconcileNow.data ? (
           <p className="mt-3 text-xs text-muted-foreground">
             {reconcileNow.data.ok
-              ? `Reconciliation complete — ${reconcileNow.data.mismatches ?? 0} mismatch(es) repaired from the persisted event log.`
+              ? `Source-position reconciliation complete — ${reconcileNow.data.mismatches ?? 0} mismatch(es) repaired from stored events. This does not verify paper-account balances.`
               : `Reconciliation failed: ${reconcileNow.data.error}`}
           </p>
+        ) : null}
+      </TerminalCard>
+
+      <TerminalCard
+        title="Paper-account accounting consistency"
+        subtitle="Reference account only · stored balances · not an independent ledger audit"
+      >
+        {data?.paperBookIntegrity ? (
+          <div className="space-y-2 text-xs">
+            <p className={data.paperBookIntegrity.valid ? "text-muted-foreground" : "text-[var(--loss)]"}>
+              {data.paperBookIntegrity.valid ? "Stored balances agree within $0.01" : "Discrepancy detected — verify with a consistent database snapshot"}
+            </p>
+            <dl className="space-y-1">
+              <Row label="Book capital difference">
+                {data.paperBookIntegrity.bookDifference === null ? "Unavailable" : `${data.paperBookIntegrity.bookDifference.toFixed(6)}`}
+              </Row>
+              <Row label="Realized P&L difference">
+                {data.paperBookIntegrity.realizedDifference === null ? "Unavailable" : `${data.paperBookIntegrity.realizedDifference.toFixed(6)}`}
+              </Row>
+            </dl>
+            {data.paperBookIntegrity.issues.map(issue => <p key={issue} className="text-[var(--loss)]">{issue}</p>)}
+            <p className="text-muted-foreground">Concurrent updates can cause temporary differences. No balances are changed by this check.</p>
+          </div>
+        ) : <p className="text-xs text-muted-foreground">Accounting consistency unavailable.</p>}
+      </TerminalCard>
+
+      <TerminalCard title="Paper ledger cash-flow audit" subtitle="Reference account only · manual read-only verification">
+        <button type="button" disabled={ledgerAudit.isPending}
+          onClick={() => ledgerAudit.mutate({} as never)}
+          className="rounded-md border border-border bg-card px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-60">
+          {ledgerAudit.isPending ? "Checking recorded flows…" : "Run ledger audit"}
+        </button>
+        {ledgerAudit.isError ? <p className="mt-2 text-xs text-[var(--loss)]">Audit request failed. Retry when available.</p> : null}
+        {ledgerAudit.data?.ok === false ? <p className="mt-2 text-xs text-[var(--loss)]">{ledgerAudit.data.error}</p> : null}
+        {ledgerAudit.data?.ok ? (
+          <div className="mt-3 space-y-2 text-xs">
+            <p>{ledgerAudit.data.result.status.replaceAll("_", " ")} · {ledgerAudit.data.result.accountName}</p>
+            <dl className="space-y-1">
+              <Row label="Recorded trades">{ledgerAudit.data.result.tradeCount ?? "Unavailable"}</Row>
+              <Row label="Recorded settlements">{ledgerAudit.data.result.settlementCount ?? "Unavailable"}</Row>
+              <Row label="Expected cash">{ledgerAudit.data.result.expectedCash?.toFixed(6) ?? "Unavailable"}</Row>
+              <Row label="Cash difference">{ledgerAudit.data.result.cashDifference?.toFixed(6) ?? "Unavailable"}</Row>
+              <Row label="Realized P&L difference">{ledgerAudit.data.result.realizedDifference?.toFixed(6) ?? "Unavailable"}</Row>
+              <Row label="Rounding bound">{ledgerAudit.data.result.tolerance?.toFixed(6) ?? "Unavailable"}</Row>
+            </dl>
+            {ledgerAudit.data.result.issues.map(issue => <p key={issue} className="text-[var(--loss)]">{issue}</p>)}
+            <p className="text-muted-foreground">Checked {ledgerAudit.data.result.checkedAt}. Separate database reads are not an atomic snapshot; this is a cash-flow check, not proof of external history completeness. No balances are modified.</p>
+          </div>
         ) : null}
       </TerminalCard>
 
@@ -229,9 +276,6 @@ export function SystemView() {
       <GeneralShadowSection />
       <EvidenceSection />
       <SelfCheckSection />
-      <LiveSafetySection />
-      <PoligarchLivePilotPanel />
-      <PmusSection />
     </div>
   );
 }

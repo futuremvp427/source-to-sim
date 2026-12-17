@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { requireAdmin } from "./admin-auth";
 
 import type { ComparisonData } from "./comparison.server";
 import type { HealthReport } from "./health.server";
@@ -8,7 +9,7 @@ import type { MasterPortfolio } from "./master-portfolio";
 import type { V4PilotComparison } from "./v4-pilot.server";
 
 /** Fair-comparison read model for every enabled shadow experiment. Read-only. */
-export const getComparison = createServerFn({ method: "GET" }).handler(
+export const getComparison = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<ComparisonData> => {
     const { loadComparison } = await import("./comparison.server");
     return loadComparison();
@@ -16,7 +17,7 @@ export const getComparison = createServerFn({ method: "GET" }).handler(
 );
 
 /** Compact PASS / WARN / FAIL system self-check. Read-only. */
-export const getSelfCheck = createServerFn({ method: "GET" }).handler(
+export const getSelfCheck = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<HealthReport> => {
     const { runSelfCheck } = await import("./health.server");
     return runSelfCheck();
@@ -24,13 +25,13 @@ export const getSelfCheck = createServerFn({ method: "GET" }).handler(
 );
 
 /** Compact V2 fair-comparison cohort status. Read-only. */
-export const getV2Status = createServerFn({ method: "GET" }).handler(async () => {
+export const getV2Status = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(async () => {
   const { loadV2Status } = await import("./v2-status.server");
   return loadV2Status();
 });
 
 /** V2 vs V3 capacity cohort comparison. Read-only, fully derived. */
-export const getCapacityComparison = createServerFn({ method: "GET" }).handler(
+export const getCapacityComparison = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<CapacityComparisonData> => {
     const { loadCapacityComparison } = await import("./capacity.server");
     return loadCapacityComparison();
@@ -38,7 +39,7 @@ export const getCapacityComparison = createServerFn({ method: "GET" }).handler(
 );
 
 /** Out-of-sample daily observation log + research milestones. Read-only, fully derived. */
-export const getObservationLog = createServerFn({ method: "GET" }).handler(
+export const getObservationLog = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<ObservationLogData> => {
     const { loadObservationLog } = await import("./observation/daily.server");
     return loadObservationLog();
@@ -49,7 +50,7 @@ export const getObservationLog = createServerFn({ method: "GET" }).handler(
  * Master Portfolio rollup (WEATHER sleeve = the five V2 experiments).
  * Read-only and fully derived; not wired into the UI yet.
  */
-export const getMasterPortfolio = createServerFn({ method: "GET" }).handler(
+export const getMasterPortfolio = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<MasterPortfolio> => {
     const { loadMasterPortfolio } = await import("./master-portfolio.server");
     return loadMasterPortfolio();
@@ -61,7 +62,7 @@ export const getMasterPortfolio = createServerFn({ method: "GET" }).handler(
  * follower on the same wallet. Read-only, PAPER SIMULATION / DERIVED, and
  * never included in Master Portfolio.
  */
-export const getV4PilotComparison = createServerFn({ method: "GET" }).handler(
+export const getV4PilotComparison = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<V4PilotComparison | null> => {
     const { loadV4PilotComparison } = await import("./v4-pilot.server");
     return loadV4PilotComparison();

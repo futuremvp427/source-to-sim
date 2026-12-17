@@ -5,7 +5,7 @@ import { requireAdmin } from "./admin-auth";
 import type { DashboardData } from "./shadow.server";
 
 /** Read model for the dashboard. Read-only. */
-export const getShadowDashboard = createServerFn({ method: "GET" }).handler(
+export const getShadowDashboard = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<DashboardData> => {
     const { loadDashboard } = await import("./shadow.server");
     const dashboard = await loadDashboard();
@@ -68,6 +68,9 @@ export const runReconciliation = createServerFn({ method: "POST" })
   const { reconcile } = await import("./shadow.server");
   try {
     const result = await reconcile();
+    if (!result.replayComplete) {
+      return { ok: false as const, error: result.skipped ? "Reconciliation already running" : "Incomplete source replay; no repair performed" };
+    }
     return { ok: true as const, mismatches: result.mismatches, reconciled: result.ok };
   } catch (err) {
     return { ok: false as const, error: err instanceof Error ? err.message : "reconcile failed" };
@@ -81,3 +84,15 @@ export const acknowledgeAlerts = createServerFn({ method: "POST" })
   await supabaseAdmin.from("alerts").update({ acknowledged: true }).eq("acknowledged", false);
   return { ok: true as const };
 });
+
+/** Manual read-only cash-flow consistency audit of the reference paper account. */
+export const auditPaperLedger = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .handler(async () => {
+    try {
+      const { auditReferencePaperLedger } = await import("./paper-ledger-integrity.server");
+      return { ok: true as const, result: await auditReferencePaperLedger() };
+    } catch {
+      return { ok: false as const, error: "Ledger audit unavailable; retry when the database is reachable." };
+    }
+  });

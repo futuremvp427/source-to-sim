@@ -19,7 +19,7 @@ export function ActivityView() {
   const { data, isPending } = useShadowDashboard();
   const [search, setSearch] = useState("");
   const [side, setSide] = useState<"ALL" | "BUY" | "SELL">("ALL");
-  const [weatherOnly, setWeatherOnly] = useState(true);
+  const [weatherOnly, setWeatherOnly] = useState(false);
 
   const events = data?.events ?? [];
   const exp = data?.experiment;
@@ -53,7 +53,7 @@ export function ActivityView() {
 
   return (
     <div className="space-y-3">
-      <TerminalCard title="Filters" subtitle="Bounded reader — newest stored rows only">
+      <TerminalCard title="Paper performance and activity" subtitle="Reference wallet only · newest stored rows · not complete portfolio history">
         <div className="flex flex-wrap items-center gap-2">
           <input
             value={search}

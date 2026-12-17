@@ -6,7 +6,7 @@ import type { CandidateShadowPanelData } from "./candidate-shadow.server";
 import type { CandidatePanelData, PromotionResult, ResearchSummary } from "./candidates/research.server";
 
 /** Read model for active CANDIDATE: paper followers. Read-only. */
-export const getCandidateShadowPanel = createServerFn({ method: "GET" }).handler(
+export const getCandidateShadowPanel = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<CandidateShadowPanelData> => {
     const { loadCandidateShadowPanel } = await import("./candidate-shadow.server");
     return loadCandidateShadowPanel();
@@ -14,7 +14,7 @@ export const getCandidateShadowPanel = createServerFn({ method: "GET" }).handler
 );
 
 /** Read model for the Research / Candidate Watchlist panel. Read-only. */
-export const getCandidatePanel = createServerFn({ method: "GET" }).handler(
+export const getCandidatePanel = createServerFn({ method: "GET" }).middleware([requireAdmin]).handler(
   async (): Promise<CandidatePanelData> => {
     const { verifyCandidateResearchPersistence } = await import("./candidates/consistency.server");
     const consistency = await verifyCandidateResearchPersistence();
@@ -72,4 +72,12 @@ export const setCandidateStatusFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { setCandidateStatus } = await import("./candidates/research.server");
     return setCandidateStatus(data.candidateId, data.status);
+  });
+
+/** Explicit administrator-only discovery preview; no watchlist or account writes. */
+export const previewWalletDiscoveryFn = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .handler(async () => {
+    const { previewWalletDiscovery } = await import("./candidates/discovery.server");
+    return previewWalletDiscovery();
   });

@@ -10,8 +10,9 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 import { parseSourceSide } from "../shadow-core";
-import { DATA_API_HOST, reserveRequestSlot } from "../http-rate-limit.server";
+import { DATA_API_HOST, getHostCooldown, parseRetryAfterMs, recordHostRateLimit, reserveRequestSlot } from "../http-rate-limit.server";
 import { evaluateCandidatePersistence } from "./consistency.server";
+import { collectTradeEvidenceSample } from "./trade-evidence";
 
 import {
   RESEARCH_BATCH_SIZE,
@@ -126,6 +127,8 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+class ResearchRateLimitedError extends Error {}
+
 export async function getJson(
   url: string,
   opts: { attempts?: number | undefined; signal?: AbortSignal | undefined } = {},
@@ -150,19 +153,33 @@ export async function getJson(
       // zero upstream requests happen on a reservation failure, for every
       // one of this call's `attempts`.
       if (host === DATA_API_HOST) {
+        const before = await getHostCooldown(host);
+        if (before.blocked) throw new ResearchRateLimitedError("Public Data API cooldown active or unavailable");
+        if (opts.signal?.aborted) throw new ResearchBudgetExhaustedError("research deadline reached");
         const waitMs = await reserveRequestSlot(host);
-        if (waitMs > 0) await sleep(waitMs, opts.signal);
+        if (waitMs > 0) {
+          await sleep(waitMs, opts.signal);
+          if (opts.signal?.aborted) throw new ResearchBudgetExhaustedError("research deadline reached");
+          const after = await getHostCooldown(host);
+          if (after.blocked) throw new ResearchRateLimitedError("Public Data API cooldown active or unavailable");
+        }
       }
+      if (opts.signal?.aborted) throw new ResearchBudgetExhaustedError("research deadline reached");
       const res = await fetch(url, {
         headers: { accept: "application/json" },
         signal: combineSignals(opts.signal, REQUEST_TIMEOUT_MS),
       });
+      if (host === DATA_API_HOST && res.status === 429) {
+        await recordHostRateLimit(host, parseRetryAfterMs(res.headers.get("retry-after")));
+        throw new ResearchRateLimitedError("Public Data API rate limited research");
+      }
       if (!res.ok) throw new Error(`${url.split("?")[0]} responded ${res.status}`);
       return (await res.json()) as unknown;
     } catch (err) {
       if (opts.signal?.aborted) throw new ResearchBudgetExhaustedError("research deadline reached");
+      if (err instanceof ResearchRateLimitedError) throw err;
       lastErr = err;
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 400));
+      if (i < attempts - 1) await sleep(400, opts.signal);
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("request failed");
@@ -176,7 +193,7 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 function numOrNull(v: unknown): number | null {
-  if (v === null || v === undefined || v === "") return null;
+  if (typeof v !== "number" && (typeof v !== "string" || v.trim() === "" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v.trim()))) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
@@ -205,54 +222,55 @@ export async function resolveHandle(handle: string, signal?: AbortSignal): Promi
   }
 }
 
-export async function fetchPublicTrades(wallet: string, signal?: AbortSignal): Promise<CandidateTrade[]> {
-  const out: CandidateTrade[] = [];
-  let cursor: string | null = null;
-  const seenCursors = new Set<string>();
-  for (let page = 0; page < TRADE_PAGES; page += 1) {
-    const url = new URL(`${DATA_API}/v2/trades`);
-    url.searchParams.set("user", wallet);
-    url.searchParams.set("taker_only", "false");
-    url.searchParams.set("limit", String(TRADE_PAGE_SIZE));
-    url.searchParams.set("start", "1");
-    if (cursor) url.searchParams.set("cursor", cursor);
-
-    const json = await getJson(url.toString(), { signal });
-    const rows =
-      json && typeof json === "object" && Array.isArray((json as { data?: unknown }).data)
-        ? ((json as { data: Json[] }).data)
-        : [];
-    for (const r of rows) {
-      // Fail closed: an unrecognized/missing side is never treated as a BUY.
-      const side = parseSourceSide(r["side"]);
-      if (side === null) continue;
-      out.push({
-        asset: str(r["asset"] ?? r["token_id"]),
-        size: num(r["size"]),
-        price: num(r["price"]),
-        ts: num(r["timestamp"]),
-        title: str(r["title"]),
-        slug: str(r["slug"]),
-        outcome: str(r["outcome"]),
-        side,
-      } as CandidateTrade);
-    }
-
-    const next =
-      json && typeof json === "object"
-        ? (json as { pagination?: { next_cursor?: unknown } }).pagination?.next_cursor
-        : null;
-    if (typeof next !== "string" || next.length === 0) break;
-    if (seenCursors.has(next)) break;
-    seenCursors.add(next);
-    cursor = next;
+export async function fetchCandidateTradeEvidence(wallet: string, signal?: AbortSignal) {
+  const sample = await collectTradeEvidenceSample({
+    wallet,
+    pageSize: TRADE_PAGE_SIZE,
+    maxPages: TRADE_PAGES,
+    fetchJson: (url) => getJson(url, { signal }),
+  });
+  const trades: CandidateTrade[] = [];
+  for (const r of sample.rows) {
+    // Reject unrecognized sides; never manufacture a BUY.
+    const side = parseSourceSide(r["side"]);
+    const asset = str(r["asset"] ?? r["token_id"]);
+    const size = numOrNull(r["size"]);
+    const price = numOrNull(r["price"]);
+    const ts = numOrNull(r["timestamp"]);
+    if (side === null || !asset || size === null || size <= 0 ||
+        price === null || price < 0 || price > 1 ||
+        ts === null || !Number.isSafeInteger(ts) || ts <= 0) continue;
+    trades.push({
+      asset, size, price, ts, side,
+      title: str(r["title"]),
+      slug: str(r["slug"]),
+      outcome: str(r["outcome"]),
+    });
   }
-  return out;
+  return {
+    trades,
+    evidence: {
+      wallet: sample.wallet,
+      pagesFetched: sample.pagesFetched,
+      scanStatus: sample.scanStatus,
+      rowsReceived: sample.rows.length,
+      rowsAccepted: trades.length,
+      rowsRejected: sample.rows.length - trades.length,
+      qualificationEvidenceVerified: false as const,
+    },
+  };
+}
+
+export async function fetchPublicTrades(wallet: string, signal?: AbortSignal): Promise<CandidateTrade[]> {
+  return (await fetchCandidateTradeEvidence(wallet, signal)).trades;
 }
 
 export async function fetchPublicPositions(wallet: string, signal?: AbortSignal): Promise<CandidatePosition[]> {
   const json = await getJson(`${DATA_API}/positions?user=${wallet}&limit=${POSITION_LIMIT}`, { signal });
-  const rows = Array.isArray(json) ? (json as Json[]) : [];
+  if (!Array.isArray(json) || json.some(row => row === null || typeof row !== "object" || Array.isArray(row))) {
+    throw new Error("Invalid public positions response");
+  }
+  const rows = json as Json[];
   return rows.map((r) => ({
     asset: str(r["asset"]),
     title: str(r["title"]),
@@ -700,10 +718,8 @@ export async function runCandidateResearch(signal?: AbortSignal): Promise<Resear
     }
     // One candidate's public-API failure must never abort the bounded cohort.
     try {
-    let trades: CandidateTrade[] = [];
-    let positions: CandidatePosition[] = [];
-    trades = await fetchPublicTrades(row.wallet, deadline.signal);
-    positions = await fetchPublicPositions(row.wallet, deadline.signal);
+    const { trades, evidence } = await fetchCandidateTradeEvidence(row.wallet, deadline.signal);
+    const positions = await fetchPublicPositions(row.wallet, deadline.signal);
 
     const metrics = computeMetrics({ trades, positions, nowSeconds });
     const fingerprint = computeFingerprint(trades);
@@ -725,8 +741,8 @@ export async function runCandidateResearch(signal?: AbortSignal): Promise<Resear
 
     const stress = robustness({
       settledProfits: positions
-        .filter((p) => p.redeemable || (p.currentValue ?? 0) <= 0)
-        .map((p) => p.cashPnl ?? 0),
+        .filter((p) => p.redeemable)
+        .map((p) => p.cashPnl),
       slippageCents: [],
       tradeCount: trades.length,
     });
@@ -783,6 +799,7 @@ export async function runCandidateResearch(signal?: AbortSignal): Promise<Resear
           copyability: copy.completeness,
           copyabilityComponents: copy.components,
           metrics: metrics.completeness,
+          tradeEvidence: evidence,
         } as never,
         strengths: strengths as never,
         risks: risks as never,

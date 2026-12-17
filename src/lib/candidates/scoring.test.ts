@@ -13,6 +13,7 @@ import {
   mirrorSimilarity,
   profitQuality,
   rankCandidates,
+  robustness,
   type CandidatePosition,
   type CandidateTrade,
 } from "./scoring";
@@ -230,5 +231,45 @@ describe("capacity + fingerprint", () => {
 
   it("returns null capacity without size or cadence data", () => {
     expect(capacityScore(computeMetrics({ trades: [], positions: [], nowSeconds: T0 }))).toBeNull();
+  });
+});
+
+
+describe("wallet evidence integrity", () => {
+  it("does not infer settlement from a zero mark alone", () => {
+    const m = computeMetrics({ trades: [trade()], positions: [position({ redeemable: false, currentValue: 0, cashPnl: -10 })], nowSeconds: T0 });
+    expect(m.settledSampleCount).toBe(0);
+    expect(m.metrics["pnlAllTime"]?.value).toBeNull();
+  });
+
+  it("does not silently turn missing P&L into zero", () => {
+    const m = computeMetrics({ trades: [trade()], positions: [position(), position({ asset: "missing", cashPnl: null, realizedPnl: null })], nowSeconds: T0 });
+    for (const key of ["pnlAllTime", "realizedPnl", "pnl7d", "pnl30d", "roi", "winRate", "profitFactor", "top1Concentration"]) {
+      expect(m.metrics[key]?.value, key).toBeNull();
+    }
+  });
+
+  it("rejects ROI when a visible position is missing its cost basis", () => {
+    const m = computeMetrics({ trades: [trade()], positions: [position(), position({ asset: "missing-basis", initialValue: null })], nowSeconds: T0 });
+    expect(m.metrics["roi"]?.value).toBeNull();
+    expect(m.metrics["pnlAllTime"]?.value).toBe(10);
+    expect(m.metrics["pnlAllTime"]?.window).toContain("not lifetime");
+  });
+});
+
+describe("bounded P&L sensitivity", () => {
+  it("does not manufacture a zero profit when any sampled position is unknown", () => {
+    const result = robustness({ settledProfits: [100, null, -25], slippageCents: [], tradeCount: 10 });
+    expect(Object.values(result).every(v => v === null)).toBe(true);
+  });
+
+  it("removes actual positive winners only and withholds unreconciled cost estimates", () => {
+    const result = robustness({ settledProfits: [100, 50, -25], slippageCents: [2], tradeCount: 10 });
+    expect(result["exLargestWin"]).toBe(25);
+    expect(result["exTop5Wins"]).toBeNull();
+    expect(result["minus1Cent"]).toBeNull();
+    expect(result["minus2Cents"]).toBeNull();
+    expect(result["delay60s"]).toBeNull();
+    expect(robustness({ settledProfits: [-10, -5], slippageCents: [], tradeCount: 2 })["exLargestWin"]).toBeNull();
   });
 });

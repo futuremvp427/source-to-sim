@@ -1,0 +1,21 @@
+# EXAMPLE ONLY. Do not put actual credentials in this file or commit local .env files.
+# Browser-safe values: only the new project's URL and publishable key.
+VITE_SUPABASE_URL=
+VITE_SUPABASE_PUBLISHABLE_KEY=
+
+# Server runtime: new project, same URL and publishable key as browser.
+SUPABASE_URL=
+SUPABASE_PUBLISHABLE_KEY=
+
+# SERVER SECRET STORE ONLY. Never use a VITE_ prefix for these.
+SUPABASE_SERVICE_ROLE_KEY=
+INGEST_HOOK_SECRET=
+
+# Optional, independently controlled notifications and monitoring.
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+INGEST_SUCCESS_HEARTBEAT_URL=
+
+# This is a verified subset of variables referenced by inspected modules,
+# not an exhaustive environment manifest. Keep all schedules disabled
+# until a full repository and deployment configuration audit passes.

@@ -15,13 +15,16 @@ import {
   type MasterWallet,
 } from "./master-portfolio";
 import { workerIdFor } from "./shadow.server";
+import { freshStoredMark } from "./shadow-core";
 import { experimentLabel } from "./v2-cohort";
 
 export async function loadMasterPortfolio(): Promise<MasterPortfolio> {
-  const { data: experiments, error } = await supabaseAdmin
+  const nowMs = Date.now();
+  const { data: experiments, error, count } = await supabaseAdmin
     .from("paper_experiments")
-    .select("id, name, wallet_address, starting_cash, cash, realized_pnl");
+    .select("id, name, wallet_address, starting_cash, cash, realized_pnl", { count: "exact" });
   if (error) throw new Error(error.message);
+  if (count === null || count !== (experiments?.length ?? 0)) throw new Error("Portfolio experiment list incomplete");
 
   const included = (experiments ?? []).filter((e) => masterCategoryForExperiment(e.name) !== null);
   const byCategory = new Map<MasterCategoryKey, MasterWallet[]>();
@@ -32,7 +35,7 @@ export async function loadMasterPortfolio(): Promise<MasterPortfolio> {
     const [positionsRes, statusRes] = await Promise.all([
       supabaseAdmin
         .from("paper_positions")
-        .select("shares, cost_basis, mark")
+        .select("shares, cost_basis, mark, mark_ts", { count: "exact" })
         .eq("experiment_id", experiment.id)
         .gt("shares", 0),
       supabaseAdmin
@@ -45,7 +48,11 @@ export async function loadMasterPortfolio(): Promise<MasterPortfolio> {
     if (statusRes.error) throw new Error(statusRes.error.message);
 
     const positions = positionsRes.data ?? [];
-    const marked = positions.filter((p) => p.mark !== null);
+    if (positionsRes.count === null || positionsRes.count !== positions.length) throw new Error("Portfolio position list incomplete");
+    const marked = positions.flatMap((p) => {
+      const mark = freshStoredMark(p.mark, p.mark_ts, nowMs);
+      return mark === null ? [] : [{ shares: p.shares, mark }];
+    });
     const wallet = walletTotals({
       experimentId: experiment.id,
       name: experiment.name,
@@ -65,5 +72,5 @@ export async function loadMasterPortfolio(): Promise<MasterPortfolio> {
     byCategory.set(category, [...(byCategory.get(category) ?? []), wallet]);
   }
 
-  return buildMasterPortfolio(new Date().toISOString(), byCategory);
+  return buildMasterPortfolio(new Date(nowMs).toISOString(), byCategory);
 }

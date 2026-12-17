@@ -7,6 +7,8 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 import { fetchAllRows } from "./db-pagination";
+import { checkPaperBook } from "./paper-account-integrity";
+import { createV2TradesReader, decodeV2TradePage, tradePageHasMore } from "./polymarket-data-v2";
 import {
   classifyWorker,
   findAbandonedWorkers,
@@ -16,6 +18,7 @@ import {
 import {
   EMPTY_POSITION,
   MARK_MAX_AGE_MS,
+  freshStoredMark,
   applyBuy,
   applySell,
   buildEventCommit,
@@ -373,6 +376,7 @@ const SHARED_TRADES_FETCH_DEADLINE_MS = 45_000;
 async function getArray(url: string, signal?: AbortSignal, cache?: TradesRequestCache): Promise<Json[]> {
   const fetchOnce = async (fetchSignal?: AbortSignal, deadlineAt?: number): Promise<Json[]> => {
     const json = await getJson(url, 3, fetchSignal, deadlineAt);
+    if (new URL(url).pathname === "/v2/trades") return decodeV2TradePage(json);
     if (Array.isArray(json)) return json as Json[];
     if (json && typeof json === "object" && Array.isArray((json as { data?: unknown[] }).data)) {
       return (json as { data: Json[] }).data;
@@ -595,6 +599,8 @@ export function buildTradesUrl(
   wallet: string = TARGET_WALLET,
   endTs?: number,
 ): string {
+  // Legacy v1 URL utility retained for historical callers/tests. Active source
+  // ingestion uses createV2TradesReader below, which never sends an offset.
   const window = endTs === undefined ? "" : `&end=${endTs}`;
   return `${DATA_API}/trades?user=${wallet}&${TAKER_ONLY_PARAM}&limit=${limit}&offset=${offset}${window}`;
 }
@@ -631,15 +637,12 @@ async function getTradesV2Page(
 ): Promise<TradesV2Page> {
   const fetchOnce = async (fetchSignal?: AbortSignal, deadlineAt?: number): Promise<TradesV2Page> => {
     const json = await getJson(url, 3, fetchSignal, deadlineAt);
-    if (!json || typeof json !== "object" || !Array.isArray((json as { data?: unknown }).data)) {
-      throw new Error(`${url.split("?")[0]} returned an unexpected v2 trades shape`);
-    }
-    const pagination = (json as { pagination?: { next_cursor?: unknown } }).pagination;
-    const nextCursor =
-      pagination && typeof pagination.next_cursor === "string" && pagination.next_cursor.length > 0
-        ? pagination.next_cursor
-        : null;
-    return { data: (json as { data: Json[] }).data, nextCursor };
+    // Use the same strict envelope contract as candidate research. A missing
+    // continuation must never masquerade as terminal checkpoint coverage.
+    const data = decodeV2TradePage(json);
+    const pagination = (json as { pagination: { next_cursor?: string | null } }).pagination;
+    const nextCursor = tradePageHasMore(data, PAGE_SIZE) ? pagination.next_cursor! : null;
+    return { data, nextCursor };
   };
 
   if (!cache) return fetchOnce(signal);
@@ -691,6 +694,14 @@ async function fetchSourceWindowV2(
       cache,
     );
     pagesFetched += 1;
+    // Reject cyclic continuation even if this page would otherwise satisfy
+    // a bootstrap or checkpoint stopping condition.
+    if (page.nextCursor !== null) {
+      if (seenCursors.has(page.nextCursor)) {
+        throw new CatchupProgressionError("Data API v2 trades cursor repeated without progression");
+      }
+      seenCursors.add(page.nextCursor);
+    }
     raw.push(...page.data);
 
     if (!bootstrapped) {
@@ -717,10 +728,6 @@ async function fetchSourceWindowV2(
     }
 
     if (page.nextCursor === null) return { raw, pagesFetched };
-    if (seenCursors.has(page.nextCursor)) {
-      throw new CatchupProgressionError("Data API v2 trades cursor repeated without progression");
-    }
-    seenCursors.add(page.nextCursor);
     cursor = page.nextCursor;
   }
 }
@@ -749,7 +756,7 @@ export async function fetchFixedPages(
     const page = await fetchPage(p * pageSize);
     pagesFetched += 1;
     raw.push(...page);
-    if (page.length < pageSize) break;
+    if (!tradePageHasMore(page, pageSize)) break;
   }
   return { raw, pagesFetched };
 }
@@ -801,7 +808,7 @@ export async function fetchUntilCheckpointCovered(
       const page = await fetchPage(offset, endTs);
       pagesFetched += 1;
       raw.push(...page);
-      const exhausted = page.length < pageSize;
+      const exhausted = !tradePageHasMore(page, pageSize);
       // A malformed timestamp (null, "", non-numeric) must never falsely prove
       // coverage or window progression: Number(null) === 0 and Number("") === 0
       // would otherwise look like a genuine event older than any positive
@@ -865,9 +872,10 @@ async function fetchSourceWindow(
   cache?: TradesRequestCache,
   maxCatchupPages?: number,
 ): Promise<{ raw: Json[]; pagesFetched: number }> {
+  const fetchV2Page = createV2TradesReader(wallet, PAGE_SIZE, (url) => getArray(url, signal, cache));
   if (!bootstrapped) {
     return fetchFixedPages(
-      (offset) => getArray(buildTradesUrl(PAGE_SIZE, offset, wallet), signal, cache),
+      fetchV2Page,
       BOOTSTRAP_PAGES,
       PAGE_SIZE,
       signal,
@@ -879,7 +887,7 @@ async function fetchSourceWindow(
     );
   }
   return fetchUntilCheckpointCovered(
-    (offset, endTs) => getArray(buildTradesUrl(PAGE_SIZE, offset, wallet, endTs), signal, cache),
+    fetchV2Page,
     catchupBoundary,
     PAGE_SIZE,
     signal,
@@ -1627,11 +1635,14 @@ async function reconcileHeld(
   }
 
   const replayed = replaySourcePositions(
-    paged.rows.map((e) => ({
-      asset: e.asset,
-      side: (e.side === "SELL" ? "SELL" : "BUY") as Side,
-      shares: Number(e.shares),
-    })),
+    paged.rows.map((e) => {
+      const shares = Number(e.shares);
+      if (!e.asset || (e.side !== "BUY" && e.side !== "SELL") ||
+          e.shares == null || !Number.isFinite(shares) || shares <= 0) {
+        throw new Error("Invalid persisted source event during reconciliation");
+      }
+      return { asset: e.asset, side: e.side as Side, shares };
+    }),
   );
 
   const compactPaged = await fetchAllRows<{ asset: string; shares: number }>(async (from, to) => {
@@ -1644,8 +1655,23 @@ async function reconcileHeld(
     if (error) throw new Error(error.message);
     return (data ?? []) as { asset: string; shares: number }[];
   });
+  if (!compactPaged.complete) {
+    await raiseAlert(
+      "warn",
+      "reconciliation_incomplete",
+      `Reconciliation skipped for ${wallet}: compact position scan truncated after ${compactPaged.rows.length} rows.`,
+      { wallet, positions: compactPaged.rows.length } as never,
+    );
+    return { ok: false, mismatches: 0, replayComplete: false, replayedEvents: paged.rows.length };
+  }
   const compact = new Map<string, number>();
-  for (const r of compactPaged.rows) compact.set(r.asset, Number(r.shares));
+  for (const r of compactPaged.rows) {
+    const shares = Number(r.shares);
+    if (!r.asset || r.shares == null || !Number.isFinite(shares) || shares < 0 || compact.has(r.asset)) {
+      throw new Error("Invalid compact source position during reconciliation");
+    }
+    compact.set(r.asset, shares);
+  }
 
   const result = reconcileSourceState(compact, replayed);
   const stamp = new Date().toISOString();
@@ -1746,30 +1772,12 @@ const NO_PREVIEWS = {
   skippedReason: null as string | null,
 };
 
-/**
- * Order-preview generation is best-effort: a Polymarket US outage must never
- * break autonomous public-wallet ingestion.
- */
+/** Retired authenticated venue preview stage: paper accounting only. */
 async function generatePreviewsSafely(
-  experimentId: string,
-  wallet: string,
+  _experimentId: string,
+  _wallet: string,
 ): Promise<typeof NO_PREVIEWS> {
-  try {
-    // Bounded, self-throttled public weather-availability scan. Its result is
-    // what triggers automatic rechecks of previously unmatched source markets.
-    const { runAvailabilityScan } = await import("./pmus/availability.server");
-    await runAvailabilityScan();
-    const { generatePendingPreviews } = await import("./pmus/previews.server");
-    const result = await generatePendingPreviews(experimentId, {}, undefined, wallet);
-    return {
-      created: result.created,
-      ineligible: result.ineligible,
-      failed: result.failed,
-      skippedReason: result.skippedReason,
-    };
-  } catch {
-    return { ...NO_PREVIEWS, skippedReason: "Order-preview generation was skipped after an error." };
-  }
+  return { ...NO_PREVIEWS, skippedReason: "Order-preview generation retired in the paper-only build." };
 }
 
 /** Settlement automation is best-effort and must never break ingestion. */
@@ -2140,18 +2148,20 @@ export async function runExperimentCycle(
         // this was moved inside the deadline race, a hang here left heartbeat_at
         // advancing on lease acquisition but stage_ms/last_error/poll_failures
         // frozen forever, indistinguishable in worker_status from a permanent hang.
-        const { data: checkpoint } = await timed("checkpoint_load", async () =>
+        const { data: checkpoint, error: checkpointReadError } = await timed("checkpoint_load", async () =>
           supabaseAdmin.from("worker_checkpoints").select("*").eq("id", lockId).maybeSingle(),
         );
+        if (checkpointReadError) throw new Error(`Checkpoint read failed: ${checkpointReadError.message}`);
         const bootstrapped = checkpoint?.bootstrap_complete ?? false;
 
         // First ever run: shadow-copy only from go-live onwards.
         if (experiment.follow_from_ts === null) {
           const goLive = Math.floor(Date.now() / 1000);
-          await supabaseAdmin
+          const { error: goLiveError } = await supabaseAdmin
             .from("paper_experiments")
             .update({ follow_from_ts: goLive, updated_at: new Date().toISOString() })
             .eq("id", experiment.id);
+          if (goLiveError) throw new Error(`Follower start persistence failed: ${goLiveError.message}`);
           experiment.follow_from_ts = goLive;
           await raiseAlert(
             "info",
@@ -2278,7 +2288,8 @@ export async function runExperimentCycle(
     const newest = events.length ? Math.max(...events.map((e) => e.sourceTs)) : 0;
     const lagSeconds = newest > 0 ? Math.max(0, Math.round(Date.now() / 1000 - newest)) : null;
 
-    await supabaseAdmin.from("worker_checkpoints").upsert({
+    if (cycleAbort.signal.aborted) throw new CycleAbortedError();
+    const { error: checkpointWriteError } = await supabaseAdmin.from("worker_checkpoints").upsert({
       id: lockId,
       wallet,
       last_source_ts: Math.max(newest, checkpoint?.last_source_ts ?? 0),
@@ -2287,6 +2298,7 @@ export async function runExperimentCycle(
       bootstrap_complete: true,
       updated_at: new Date().toISOString(),
     });
+    if (checkpointWriteError) throw new Error(`Checkpoint write failed: ${checkpointWriteError.message}`);
 
     const { data: statusRow } = await supabaseAdmin
       .from("worker_status")
@@ -2428,7 +2440,7 @@ export async function loadDashboard() {
         .eq("experiment_id", experiment.id)
         .order("source_ts", { ascending: false })
         .limit(300),
-      supabaseAdmin.from("paper_positions").select("*").eq("experiment_id", experiment.id),
+      supabaseAdmin.from("paper_positions").select("*", { count: "exact" }).eq("experiment_id", experiment.id),
       supabaseAdmin.from("alerts").select("*").order("created_at", { ascending: false }).limit(20),
       supabaseAdmin
         .from("source_events")
@@ -2436,6 +2448,16 @@ export async function loadDashboard() {
         .eq("wallet", TARGET_WALLET),
     ]);
 
+  for (const [name, result] of Object.entries({
+    status: statusRes, checkpoint: checkpointRes, events: eventsRes,
+    trades: tradesRes, positions: positionsRes, alerts: alertsRes, count: countsRes,
+  })) {
+    if (result.error) throw new Error(`Dashboard ${name} read failed: ${result.error.message}`);
+  }
+  if (positionsRes.count === null || positionsRes.count !== (positionsRes.data?.length ?? 0)) {
+    throw new Error("Dashboard position history incomplete");
+  }
+  if (countsRes.count === null) throw new Error("Dashboard event count unavailable");
   const status = statusRes.data;
 
   // Lifetime count comes from source_events (the source of truth). The
@@ -2453,13 +2475,24 @@ export async function loadDashboard() {
     : null;
 
   const positions = positionsRes.data ?? [];
+  // Diagnostic only: separate reads can straddle an atomic accounting update.
+  // A discrepancy is evidence to investigate, never authorization to repair.
+  const paperBookIntegrity = checkPaperBook({
+    startingCash: Number(experiment.starting_cash),
+    cash: Number(experiment.cash),
+    realizedPnl: Number(experiment.realized_pnl),
+    positions: positions.map(p => ({
+      shares: Number(p.shares),
+      costBasis: Number(p.cost_basis),
+      realizedPnl: Number(p.realized_pnl),
+    })),
+  });
   const open: DashboardOpenPosition[] = positions
     .filter((p) => Number(p.shares) > 0)
     .map((p) => {
       const markTs = p.mark_ts ? new Date(p.mark_ts).getTime() : null;
       const age = markTs === null ? null : Math.round((nowMs - markTs) / 1000);
-      const fresh = markTs !== null && nowMs - markTs < MARK_MAX_AGE_MS;
-      const mark = fresh && p.mark !== null ? Number(p.mark) : null;
+      const mark = freshStoredMark(p.mark, p.mark_ts, nowMs);
       return {
         asset: p.asset,
         marketTitle: p.market_title ?? "Unknown market",
@@ -2590,10 +2623,11 @@ export async function loadDashboard() {
       createdAt: a.created_at,
       acknowledged: a.acknowledged,
     })),
+    paperBookIntegrity,
     degradedIdentityCount: (eventsRes.data ?? []).filter((e) => e.identity_degraded).length,
     sourceCompleteness: {
       status: "COMPLETE AS AVAILABLE FROM PUBLIC API" as const,
-      detail: `Public trade history requested with ${TAKER_ONLY_PARAM}, which returns maker and taker fills.`,
+      detail: "Public trade history requested through Data API v2 with taker_only=false, which returns maker and taker fills.",
     },
   };
 }
