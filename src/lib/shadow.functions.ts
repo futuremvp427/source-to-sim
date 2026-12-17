@@ -68,6 +68,9 @@ export const runReconciliation = createServerFn({ method: "POST" })
   const { reconcile } = await import("./shadow.server");
   try {
     const result = await reconcile();
+    if (!result.replayComplete) {
+      return { ok: false as const, error: result.skipped ? "Reconciliation already running" : "Incomplete source replay; no repair performed" };
+    }
     return { ok: true as const, mismatches: result.mismatches, reconciled: result.ok };
   } catch (err) {
     return { ok: false as const, error: err instanceof Error ? err.message : "reconcile failed" };
