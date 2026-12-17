@@ -17,6 +17,7 @@ import {
 import {
   EMPTY_POSITION,
   MARK_MAX_AGE_MS,
+  freshStoredMark,
   applyBuy,
   applySell,
   buildEventCommit,
@@ -2438,7 +2439,7 @@ export async function loadDashboard() {
         .eq("experiment_id", experiment.id)
         .order("source_ts", { ascending: false })
         .limit(300),
-      supabaseAdmin.from("paper_positions").select("*").eq("experiment_id", experiment.id),
+      supabaseAdmin.from("paper_positions").select("*", { count: "exact" }).eq("experiment_id", experiment.id),
       supabaseAdmin.from("alerts").select("*").order("created_at", { ascending: false }).limit(20),
       supabaseAdmin
         .from("source_events")
@@ -2446,6 +2447,16 @@ export async function loadDashboard() {
         .eq("wallet", TARGET_WALLET),
     ]);
 
+  for (const [name, result] of Object.entries({
+    status: statusRes, checkpoint: checkpointRes, events: eventsRes,
+    trades: tradesRes, positions: positionsRes, alerts: alertsRes, count: countsRes,
+  })) {
+    if (result.error) throw new Error(`Dashboard ${name} read failed: ${result.error.message}`);
+  }
+  if (positionsRes.count === null || positionsRes.count !== (positionsRes.data?.length ?? 0)) {
+    throw new Error("Dashboard position history incomplete");
+  }
+  if (countsRes.count === null) throw new Error("Dashboard event count unavailable");
   const status = statusRes.data;
 
   // Lifetime count comes from source_events (the source of truth). The
@@ -2468,8 +2479,7 @@ export async function loadDashboard() {
     .map((p) => {
       const markTs = p.mark_ts ? new Date(p.mark_ts).getTime() : null;
       const age = markTs === null ? null : Math.round((nowMs - markTs) / 1000);
-      const fresh = markTs !== null && nowMs - markTs < MARK_MAX_AGE_MS;
-      const mark = fresh && p.mark !== null ? Number(p.mark) : null;
+      const mark = freshStoredMark(p.mark, p.mark_ts, nowMs);
       return {
         asset: p.asset,
         marketTitle: p.market_title ?? "Unknown market",
