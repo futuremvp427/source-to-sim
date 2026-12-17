@@ -177,7 +177,7 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 function numOrNull(v: unknown): number | null {
-  if (v === null || v === undefined || v === "") return null;
+  if (typeof v !== "number" && (typeof v !== "string" || v.trim() === "" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v.trim()))) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
@@ -251,7 +251,10 @@ export async function fetchPublicTrades(wallet: string, signal?: AbortSignal): P
 
 export async function fetchPublicPositions(wallet: string, signal?: AbortSignal): Promise<CandidatePosition[]> {
   const json = await getJson(`${DATA_API}/positions?user=${wallet}&limit=${POSITION_LIMIT}`, { signal });
-  const rows = Array.isArray(json) ? (json as Json[]) : [];
+  if (!Array.isArray(json) || json.some(row => row === null || typeof row !== "object" || Array.isArray(row))) {
+    throw new Error("Invalid public positions response");
+  }
+  const rows = json as Json[];
   return rows.map((r) => ({
     asset: str(r["asset"]),
     title: str(r["title"]),
@@ -722,8 +725,8 @@ export async function runCandidateResearch(signal?: AbortSignal): Promise<Resear
 
     const stress = robustness({
       settledProfits: positions
-        .filter((p) => p.redeemable || (p.currentValue ?? 0) <= 0)
-        .map((p) => p.cashPnl ?? 0),
+        .filter((p) => p.redeemable)
+        .map((p) => p.cashPnl),
       slippageCents: [],
       tradeCount: trades.length,
     });
