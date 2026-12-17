@@ -13,6 +13,7 @@ import {
   mirrorSimilarity,
   profitQuality,
   rankCandidates,
+  robustness,
   type CandidatePosition,
   type CandidateTrade,
 } from "./scoring";
@@ -253,5 +254,22 @@ describe("wallet evidence integrity", () => {
     expect(m.metrics["roi"]?.value).toBeNull();
     expect(m.metrics["pnlAllTime"]?.value).toBe(10);
     expect(m.metrics["pnlAllTime"]?.window).toContain("not lifetime");
+  });
+});
+
+describe("bounded P&L sensitivity", () => {
+  it("does not manufacture a zero profit when any sampled position is unknown", () => {
+    const result = robustness({ settledProfits: [100, null, -25], slippageCents: [], tradeCount: 10 });
+    expect(Object.values(result).every(v => v === null)).toBe(true);
+  });
+
+  it("removes actual positive winners only and withholds unreconciled cost estimates", () => {
+    const result = robustness({ settledProfits: [100, 50, -25], slippageCents: [2], tradeCount: 10 });
+    expect(result["exLargestWin"]).toBe(25);
+    expect(result["exTop5Wins"]).toBeNull();
+    expect(result["minus1Cent"]).toBeNull();
+    expect(result["minus2Cents"]).toBeNull();
+    expect(result["delay60s"]).toBeNull();
+    expect(robustness({ settledProfits: [-10, -5], slippageCents: [], tradeCount: 2 })["exLargestWin"]).toBeNull();
   });
 });
