@@ -1633,11 +1633,14 @@ async function reconcileHeld(
   }
 
   const replayed = replaySourcePositions(
-    paged.rows.map((e) => ({
-      asset: e.asset,
-      side: (e.side === "SELL" ? "SELL" : "BUY") as Side,
-      shares: Number(e.shares),
-    })),
+    paged.rows.map((e) => {
+      const shares = Number(e.shares);
+      if (!e.asset || (e.side !== "BUY" && e.side !== "SELL") ||
+          e.shares == null || !Number.isFinite(shares) || shares <= 0) {
+        throw new Error("Invalid persisted source event during reconciliation");
+      }
+      return { asset: e.asset, side: e.side as Side, shares };
+    }),
   );
 
   const compactPaged = await fetchAllRows<{ asset: string; shares: number }>(async (from, to) => {
@@ -1650,8 +1653,23 @@ async function reconcileHeld(
     if (error) throw new Error(error.message);
     return (data ?? []) as { asset: string; shares: number }[];
   });
+  if (!compactPaged.complete) {
+    await raiseAlert(
+      "warn",
+      "reconciliation_incomplete",
+      `Reconciliation skipped for ${wallet}: compact position scan truncated after ${compactPaged.rows.length} rows.`,
+      { wallet, positions: compactPaged.rows.length } as never,
+    );
+    return { ok: false, mismatches: 0, replayComplete: false, replayedEvents: paged.rows.length };
+  }
   const compact = new Map<string, number>();
-  for (const r of compactPaged.rows) compact.set(r.asset, Number(r.shares));
+  for (const r of compactPaged.rows) {
+    const shares = Number(r.shares);
+    if (!r.asset || r.shares == null || !Number.isFinite(shares) || shares < 0 || compact.has(r.asset)) {
+      throw new Error("Invalid compact source position during reconciliation");
+    }
+    compact.set(r.asset, shares);
+  }
 
   const result = reconcileSourceState(compact, replayed);
   const stamp = new Date().toISOString();
