@@ -62,7 +62,7 @@ export function parseSourceSide(v: unknown): Side | null {
  */
 export function normalizeSourceEvents(raw: RawTrade[], wallet: string): NormalizedEvent[] {
   const ordinal = new Map<string, number>();
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   const out: NormalizedEvent[] = [];
 
   for (const r of raw) {
@@ -95,8 +95,18 @@ export function normalizeSourceEvents(raw: RawTrade[], wallet: string): Normaliz
       identityBasis = "tx_hash_ordinal";
     }
 
-    if (seen.has(eventKey)) continue;
-    seen.add(eventKey);
+    // A repeated strong identity is a duplicate only if the economic details
+    // agree. A contradictory feed must not silently discard a possible fill.
+    // Abort before persistence; callers retain the existing retry/checkpoint path.
+    const fingerprint = JSON.stringify([asset, side, sourceTs, shares, price]);
+    const previous = seen.get(eventKey);
+    if (previous !== undefined) {
+      if (previous !== fingerprint) {
+        throw new Error("Conflicting economic details for a repeated source event identity");
+      }
+      continue;
+    }
+    seen.set(eventKey, fingerprint);
 
     out.push({
       eventKey,
