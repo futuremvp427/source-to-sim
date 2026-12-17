@@ -722,6 +722,17 @@ export function applySell(
  */
 export const MARK_MAX_AGE_MS = 120_000;
 
+/** Validate a persisted price before using it in a current valuation. */
+export function freshStoredMark(mark: unknown, markTs: unknown, nowMs: number): number | null {
+  if (mark == null || (typeof mark !== "number" && (typeof mark !== "string" || mark.trim() === ""))) return null;
+  if (typeof markTs !== "string" || !Number.isFinite(nowMs)) return null;
+  const price = Number(mark);
+  const age = nowMs - Date.parse(markTs);
+  return Number.isFinite(price) && price >= 0 && price <= 1 &&
+    Number.isFinite(age) && age >= 0 && age < MARK_MAX_AGE_MS ? price : null;
+}
+
+
 export type MarkInput = {
   bestBid: number | null;
   bestAsk: number | null;
