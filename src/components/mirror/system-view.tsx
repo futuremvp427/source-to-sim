@@ -121,7 +121,7 @@ export function SystemView() {
         {reconcileNow.data ? (
           <p className="mt-3 text-xs text-muted-foreground">
             {reconcileNow.data.ok
-              ? `Reconciliation complete — ${reconcileNow.data.mismatches ?? 0} mismatch(es) repaired from the persisted event log.`
+              ? `Source-position reconciliation complete — ${reconcileNow.data.mismatches ?? 0} mismatch(es) repaired from stored events. This does not verify paper-account balances.`
               : `Reconciliation failed: ${reconcileNow.data.error}`}
           </p>
         ) : null}
