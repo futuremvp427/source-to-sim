@@ -69,9 +69,36 @@ export type ResolutionDecision =
   | { verified: false; reason: string }
   | { verified: true; won: boolean; outcome: string | null; payoutPerShare: 0 | 1 };
 
+/** Reject incomplete or contradictory token maps before either resolution path. */
+function validTokenMap(tokens: readonly ResolutionToken[]): boolean {
+  return tokens.length >= 2 &&
+    tokens.every(t => typeof t.tokenId === "string" && t.tokenId.trim() !== "" &&
+      typeof t.winner === "boolean") &&
+    new Set(tokens.map(t => t.tokenId)).size === tokens.length;
+}
+
+/** Decode public CLOB resolution data without coercing malformed token IDs or flags. */
+export function parsePublicMarketResolution(body: unknown): PublicMarketResolution | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const raw = body as Record<string, unknown>;
+  if (typeof raw["closed"] !== "boolean" || !Array.isArray(raw["tokens"])) return null;
+  const tokens: ResolutionToken[] = [];
+  for (const item of raw["tokens"]) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const token = item as Record<string, unknown>;
+    const id = token["token_id"], outcome = token["outcome"], winner = token["winner"];
+    if (typeof id !== "string" || id.trim() === "" ||
+        (outcome != null && typeof outcome !== "string") ||
+        (winner != null && typeof winner !== "boolean")) return null;
+    tokens.push({ tokenId: id, outcome: typeof outcome === "string" ? outcome : null, winner: winner === true });
+  }
+  return validTokenMap(tokens) ? { closed: raw["closed"], tokens } : null;
+}
+
 /** VERIFIED only when the market is closed and exactly one outcome is the declared winner. */
 export function decideResolution(asset: string, market: PublicMarketResolution): ResolutionDecision {
   if (!market.closed) return { verified: false, reason: "Market is not closed" };
+  if (!validTokenMap(market.tokens)) return { verified: false, reason: "Invalid CLOB token mapping" };
   const winners = market.tokens.filter((t) => t.winner);
   if (winners.length !== 1) {
     return { verified: false, reason: `Unconfirmed resolution (${winners.length} winning outcomes)` };
@@ -99,7 +126,7 @@ export function decideResolutionWithGammaFallback(
   gamma: GammaResolutionEvidence | null,
 ): ResolutionDecision {
   const primary = decideResolution(asset, clob);
-  if (primary.verified || !clob.closed) return primary;
+  if (primary.verified || !clob.closed || !validTokenMap(clob.tokens)) return primary;
 
   // Gamma is only a fallback for a CLOB payload that declares NO winner. If
   // CLOB declares multiple winners, the authoritative views are already
