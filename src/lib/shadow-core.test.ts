@@ -76,6 +76,27 @@ describe("event identity + idempotent replay", () => {
     );
     expect(events).toHaveLength(1);
   });
+  it("rejects a repeated source ID when the economic details conflict", () => {
+    expect(() => normalizeSourceEvents([
+      { ...sameSecondBuy, id: "t1" },
+      { ...sameSecondBuy, id: "t1", size: 20 },
+    ], WALLET)).toThrow("Conflicting economic details");
+  });
+
+  it("rejects a repeated transaction-log identity when the side conflicts", () => {
+    expect(() => normalizeSourceEvents([
+      { ...sameSecondBuy, logIndex: 4 },
+      { ...sameSecondBuy, logIndex: 4, side: "SELL" },
+    ], WALLET)).toThrow("Conflicting economic details");
+  });
+
+  it("allows harmless metadata changes for repeated strong identities", () => {
+    const events = normalizeSourceEvents([
+      { ...sameSecondBuy, id: "t1" },
+      { ...sameSecondBuy, id: "t1", title: "Updated market title" },
+    ], WALLET);
+    expect(events).toHaveLength(1);
+  });
 });
 
 describe("proportional SELL", () => {
