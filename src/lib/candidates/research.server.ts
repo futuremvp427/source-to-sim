@@ -10,7 +10,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 import { parseSourceSide } from "../shadow-core";
-import { DATA_API_HOST, parseRetryAfterMs, recordHostRateLimit, reserveRequestSlot } from "../http-rate-limit.server";
+import { DATA_API_HOST, getHostCooldown, parseRetryAfterMs, recordHostRateLimit, reserveRequestSlot } from "../http-rate-limit.server";
 import { evaluateCandidatePersistence } from "./consistency.server";
 import { collectTradeEvidenceSample } from "./trade-evidence";
 
@@ -153,9 +153,18 @@ export async function getJson(
       // zero upstream requests happen on a reservation failure, for every
       // one of this call's `attempts`.
       if (host === DATA_API_HOST) {
+        const before = await getHostCooldown(host);
+        if (before.blocked) throw new ResearchRateLimitedError("Public Data API cooldown active or unavailable");
+        if (opts.signal?.aborted) throw new ResearchBudgetExhaustedError("research deadline reached");
         const waitMs = await reserveRequestSlot(host);
-        if (waitMs > 0) await sleep(waitMs, opts.signal);
+        if (waitMs > 0) {
+          await sleep(waitMs, opts.signal);
+          if (opts.signal?.aborted) throw new ResearchBudgetExhaustedError("research deadline reached");
+          const after = await getHostCooldown(host);
+          if (after.blocked) throw new ResearchRateLimitedError("Public Data API cooldown active or unavailable");
+        }
       }
+      if (opts.signal?.aborted) throw new ResearchBudgetExhaustedError("research deadline reached");
       const res = await fetch(url, {
         headers: { accept: "application/json" },
         signal: combineSignals(opts.signal, REQUEST_TIMEOUT_MS),
